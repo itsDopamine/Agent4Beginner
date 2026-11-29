@@ -1,0 +1,30 @@
+# 依赖目录
+node_modules/
+.ipynb_checkpoints/
+
+# 构建产物（由 npm run build 生成）
+dist/
+
+# 日志
+*.log
+npm-debug.log*
+yarn-debug.log*
+yarn-error.log*
+
+# 编辑器 / 系统文件
+.DS_Store
+Thumbs.db
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# AI Agent
+.codebuddy
+
+# 工作区临时文件（按项目规则）
+idoc/tmp/
+
+# 环境临时文件
+.env
+.env.local
