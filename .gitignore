@@ -1,6 +1,7 @@
 # 依赖目录
 node_modules/
 .ipynb_checkpoints/
+__pycache__
 
 # 构建产物（由 npm run build 生成）
 dist/

@@ -14,10 +14,19 @@
 ├── docs/
 │   ├── AI应用开发全程笔记.md        # 完整笔记（六模块 + 速查 + 踩坑 + 自测）
 │   └── AI应用开发全程笔记.html      # 同上，浏览器阅读版
-└── init.ipynb                      # 大模型多轮对话示例（OpenAI SDK + 通义千问）
+├── idoc/
+│   └── 从SDK到Agent-调用分层与模型接入笔记.md  # API 分层 / 参数判断 / 排错笔记
+├── src/
+│   ├── 00-init.ipynb               # OpenAI SDK 多轮对话示例
+│   ├── 01-langchain.ipynb          # LangChain Agent 入门
+│   ├── 02-langchain-ollama.ipynb   # Ollama 本地模型与 thinking
+│   ├── 03-message.ipynb            # 消息类型与多模态
+│   ├── 04-prompts.ipynb            # 提示词与结构化输出
+│   └── 05-tools.ipynb              # 工具调用
+└── test.py
 ```
 
-`.env` 用于存放 API 密钥，已被 `.gitignore` 排除，不会提交到仓库。
+`.env` 用于存放 API 密钥、Base URL 和模型名，已被 `.gitignore` 排除，不会提交到仓库。
 
 ## 学习路线
 
@@ -49,11 +58,22 @@ uv run jupyter notebook
 在仓库根目录创建 `.env`（已忽略，不会提交），按你使用的模型服务商填写：
 
 ```dotenv
+# 百炼兼容模式
 DASHSCOPE_API_KEY=你的API密钥
-API_BASE_URL=模型服务商的OpenAI兼容模式地址
+DASHSCOPE_BASE_URL=模型服务商的OpenAI兼容模式地址
+
+# 模型名（仅使用控制台可用模型，代码中统一用 os.getenv 读取）
+QWEN4_MAX_MODEL=qwen4-max
+DEEPSEEK_MODEL=deepseek-v4.1-flash
+QWEN_MT_FLASH_MODEL=qwen-mt-flash
+QWEN_OMNI_MODEL=qwen3.5-omni-plus
+DECISION_MODEL=decision-model
+
+# Ollama 本地模型（本地例外，不在百炼列表中）
+OLLAMA_MODEL=mimo-v2.6
 ```
 
-打开 `init.ipynb`，运行单元格即可看到多轮对话示例：先用 OpenAI SDK 构造 `client`，再维护 `messages` 数组把历史对话带回给模型。该示例使用的模型为 `qwen4-max`，可按需替换为其他兼容模型。
+打开 `src/00-init.ipynb`，运行单元格即可看到多轮对话示例：先用 OpenAI SDK 构造 `client`，再维护 `messages` 数组把历史对话带回给模型。模型名从 `.env` 的 `QWEN4_MAX_MODEL` 读取，改一处即可全局切换。
 
 进阶模块还会用到：
 
