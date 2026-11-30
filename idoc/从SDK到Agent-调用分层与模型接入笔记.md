@@ -12,11 +12,11 @@ source: 2026-11-30 实战排查讨论整理
 
 本文的结论分三类，阅读时可以据此判断可信度：
 
-| 类型 | 来源 | 例子 |
-| --- | --- | --- |
-| **实测事实** | 本机运行命令与 notebook 得到的输出 | 版本号、报错原文、`init_chat_model` 各写法的成败、`.env` 键名 |
-| **官方文档** | LangChain / OpenAI 官方文档（文末列链接） | `ChatOpenAI` 的定义与 API 范围、`init_chat_model` 的用法、`create_agent` 的 loop 定义、Responses vs Chat Completions |
-| **判断/建议** | 基于前两类推导 | 学习顺序、该用哪个方法、哪些写法不要混用 |
+| 类型          | 来源                                      | 例子                                                                                                                 |
+| ------------- | ----------------------------------------- | -------------------------------------------------------------------------------------------------------------------- |
+| **实测事实**  | 本机运行命令与 notebook 得到的输出        | 版本号、报错原文、`init_chat_model` 各写法的成败、`.env` 键名                                                        |
+| **官方文档**  | LangChain / OpenAI 官方文档（文末列链接） | `ChatOpenAI` 的定义与 API 范围、`init_chat_model` 的用法、`create_agent` 的 loop 定义、Responses vs Chat Completions |
+| **判断/建议** | 基于前两类推导                            | 学习顺序、该用哪个方法、哪些写法不要混用                                                                             |
 
 文中凡是“官方文档说”的地方都给了可核对的链接；凡是本机现象都注明“实测”。不要把我的建议当成官方文档原文。
 
@@ -48,17 +48,17 @@ Agent 封装层   create_agent(model, tools=...) → agent.invoke()
 
 ### 1.1 最核心的两条文本接口
 
-| | Chat Completions | Responses |
-| --- | --- | --- |
-| SDK 调用 | `client.chat.completions.create(...)` | `client.responses.create(...)` |
-| HTTP 路径 | `POST {base_url}/chat/completions` | `POST {base_url}/responses` |
-| 输入 | `messages` 数组 | `input` + `instructions` |
-| 输出 | `completion.choices[0].message.content` | `response.output_text` |
-| 数据单位 | `Message` | `Item`（message / function_call / function_call_output 等都是 item） |
-| 推理参数 | `reasoning_effort` | `reasoning={"effort": "low"}` |
-| 状态 | 每轮重传历史 | 可 `store: true` + `previous_response_id` |
-| 内置工具 | 有限 | web search / file search / code interpreter / computer use / 远程 MCP 等 |
-| 定位 | 旧接口，仍受支持，事实上的兼容标准 | OpenAI 推荐新项目使用；推理模型、Agent 场景更强 |
+|           | Chat Completions                        | Responses                                                                |
+| --------- | --------------------------------------- | ------------------------------------------------------------------------ |
+| SDK 调用  | `client.chat.completions.create(...)`   | `client.responses.create(...)`                                           |
+| HTTP 路径 | `POST {base_url}/chat/completions`      | `POST {base_url}/responses`                                              |
+| 输入      | `messages` 数组                         | `input` + `instructions`                                                 |
+| 输出      | `completion.choices[0].message.content` | `response.output_text`                                                   |
+| 数据单位  | `Message`                               | `Item`（message / function_call / function_call_output 等都是 item）     |
+| 推理参数  | `reasoning_effort`                      | `reasoning={"effort": "low"}`                                            |
+| 状态      | 每轮重传历史                            | 可 `store: true` + `previous_response_id`                                |
+| 内置工具  | 有限                                    | web search / file search / code interpreter / computer use / 远程 MCP 等 |
+| 定位      | 旧接口，仍受支持，事实上的兼容标准      | OpenAI 推荐新项目使用；推理模型、Agent 场景更强                          |
 
 官方迁移指南的原话要点：Chat Completions 仍有支持，但新项目推荐 Responses；Responses 在推理模型上表现更好、具备内置工具、有状态上下文和更好的缓存利用率。（见文末参考链接）
 
@@ -114,7 +114,7 @@ print(resp.output_text)
 
 ### 3.1 ChatOpenAI 到底是什么（官方文档）
 
-LangChain 官方把这页就叫做 *ChatOpenAI integration*，集成信息表写明：
+LangChain 官方把这页就叫做 _ChatOpenAI integration_，集成信息表写明：
 
 - 类名：`ChatOpenAI`
 - 所属包：`langchain-openai`
@@ -159,7 +159,7 @@ print(ai_msg.text)   # 返回的是 LangChain 的 AIMessage
 ```python
 from langchain.chat_models.base import init_chat_model
 
-model = init_chat_model("qwen-max", model_provider="openai", base_url=..., api_key=...)
+model = init_chat_model("qwen4-max", model_provider="openai", base_url=..., api_key=...)
 resp = model.invoke([{"role": "user", "content": "你是谁？"}])
 print(resp.content)
 ```
@@ -176,13 +176,13 @@ print(resp.content)
 
 本次实测结果：
 
-| 写法 | 结果 |
-| --- | --- |
-| `init_chat_model("deepseek-chat")` | `ImportError`：需要 `langchain-deepseek`，且还需要 `DEEPSEEK_API_KEY` |
-| `init_chat_model("qwen3.8-max")` | `ValueError: Unable to infer model provider` |
-| `init_chat_model("qwen-max")` | 同样 `Unable to infer model provider`，与模型名对错无关 |
-| `init_chat_model("openai:qwen-max", base_url=..., api_key=...)` | 成功，得到 `ChatOpenAI qwen-max` |
-| `init_chat_model("qwen-max", model_provider="openai", base_url=..., api_key=...)` | 成功，得到 `ChatOpenAI qwen-max` |
+| 写法                                                                               | 结果                                                                  |
+| ---------------------------------------------------------------------------------- | --------------------------------------------------------------------- |
+| `init_chat_model("deepseek-chat")`                                                 | `ImportError`：需要 `langchain-deepseek`，且还需要 `DEEPSEEK_API_KEY` |
+| `init_chat_model("qwen3.8-max")`                                                   | `ValueError: Unable to infer model provider`                          |
+| `init_chat_model("qwen4-max")`                                                     | 同样 `Unable to infer model provider`，与模型名对错无关               |
+| `init_chat_model("openai:qwen4-max", base_url=..., api_key=...)`                   | 成功，得到 `ChatOpenAI qwen4-max`                                     |
+| `init_chat_model("qwen4-max", model_provider="openai", base_url=..., api_key=...)` | 成功，得到 `ChatOpenAI qwen4-max`                                     |
 
 这里的 `"openai"` 指的是**使用 OpenAI 协议客户端**，不是调用 OpenAI 官方服务；真正决定打到哪里的是 `base_url`。
 
@@ -198,7 +198,7 @@ from langchain.chat_models.base import init_chat_model
 load_dotenv()
 
 model = init_chat_model(
-    "qwen-max",                         # 按账号实际可用模型名调整
+    "qwen4-max",                         # 按账号实际可用模型名调整
     model_provider="openai",            # 百炼兼容 OpenAI 协议
     base_url=os.getenv("DASHSCOPE_BASE_URL"),
     api_key=os.getenv("DASHSCOPE_API_KEY"),
@@ -225,11 +225,11 @@ LangChain integration 页的“Instantiation”示例（`model`、`temperature`�
 > “To find all the parameters supported by a given chat model, head to the chat model integrations page.”
 > “Each chat model integration may have additional params used to control provider-specific functionality.”
 
-| 层次 | 判断问题 | 去哪查 | 本课例子 |
-| --- | --- | --- | --- |
-| ① 框架类层 | `ChatOpenAI` 这个类是否接受该参数 | LangChain integration 页 / API reference / `inspect.signature` 与 `__doc__` | `api_key`、`base_url`、`temperature`、`reasoning_effort`、`use_responses_api` |
-| ② 提供商 API 层 | 这个端点是否接受该参数 | 百炼 / OpenAI 的 API 参数文档 | 百炼兼容文档列出 `model`、`messages`、`top_p`、`temperature`、`max_tokens`、`seed`、`stream`、`stop`、`tools` |
-| ③ 具体模型层 | 该模型是否支持、取值范围/默认值 | 模型页 / 模型说明 | `n` 仅 `qwen-plus` 支持；`presence_penalty` 仅部分模型；`temperature` 默认值按模型不同，部分模型低于 `0.6` 会被改成 `0.6`；`enable_thinking` 是非标准参数，Python SDK 需 `extra_body={"enable_thinking": True}` 传，官方建议改用 `reasoning.effort` |
+| 层次            | 判断问题                          | 去哪查                                                                      | 本课例子                                                                                                                                                                                                                                            |
+| --------------- | --------------------------------- | --------------------------------------------------------------------------- | --------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| ① 框架类层      | `ChatOpenAI` 这个类是否接受该参数 | LangChain integration 页 / API reference / `inspect.signature` 与 `__doc__` | `api_key`、`base_url`、`temperature`、`reasoning_effort`、`use_responses_api`                                                                                                                                                                       |
+| ② 提供商 API 层 | 这个端点是否接受该参数            | 百炼 / OpenAI 的 API 参数文档                                               | 百炼兼容文档列出 `model`、`messages`、`top_p`、`temperature`、`max_tokens`、`seed`、`stream`、`stop`、`tools`                                                                                                                                       |
+| ③ 具体模型层    | 该模型是否支持、取值范围/默认值   | 模型页 / 模型说明                                                           | `n` 仅 `qwen-plus` 支持；`presence_penalty` 仅部分模型；`temperature` 默认值按模型不同，部分模型低于 `0.6` 会被改成 `0.6`；`enable_thinking` 是非标准参数，Python SDK 需 `extra_body={"enable_thinking": True}` 传，官方建议改用 `reasoning.effort` |
 
 **一个容易踩的检查陷阱**：本机 `inspect.signature(ChatOpenAI.__init__)` 里看不到 `use_responses_api`，因为很多参数通过 `**kwargs` 透传；`ChatOpenAI.__doc__` 里能查到，且实测构造成功。所以**只看函数签名会漏参数**，要看 integration 页 / API reference / docstring。
 
@@ -308,18 +308,18 @@ create_agent("openai:gpt-5")
 - **传模型对象时跳过这一层**：`create_agent(ChatOpenAI(...), tools=[...])` 不会再调 `init_chat_model`
 - **决定用哪个类的是 provider**，模型名只是作为 `model=` 透传给那个类
 - provider 来源：`provider:model` 前缀、显式 `model_provider=`、或前缀推断
-- 本机源码中 `qwen` / `dashscope` **不存在**，所以裸字符串 `"qwen-max"` 找不到映射；`deepseek` 有映射但要求 `langchain-deepseek` 包已安装
+- 本机源码中 `qwen` / `dashscope` **不存在**，所以裸字符串 `"qwen4-max"` 找不到映射；`deepseek` 有映射但要求 `langchain-deepseek` 包已安装
 
 它还能继续叠加：
 
-| 能力 | API |
-| --- | --- |
-| 会话记忆 | `create_agent(checkpointer=InMemorySaver())` + `thread_id` |
-| 数据库记忆 | `SqliteSaver(conn)` + `setup()` |
-| 请求拦截 | `@before_model` / `@before_agent` |
-| 危险操作确认 | `HumanInTheLoopMiddleware(interrupt_on=...)` |
-| 上下文注入 | `context_schema=` + `ToolRuntime` |
-| 会话状态 | `state_schema=` + `Command(update=...)` |
+| 能力         | API                                                        |
+| ------------ | ---------------------------------------------------------- |
+| 会话记忆     | `create_agent(checkpointer=InMemorySaver())` + `thread_id` |
+| 数据库记忆   | `SqliteSaver(conn)` + `setup()`                            |
+| 请求拦截     | `@before_model` / `@before_agent`                          |
+| 危险操作确认 | `HumanInTheLoopMiddleware(interrupt_on=...)`               |
+| 上下文注入   | `context_schema=` + `ToolRuntime`                          |
+| 会话状态     | `state_schema=` + `Command(update=...)`                    |
 
 ### 名字撞车：OpenAI Agents SDK
 
@@ -358,17 +358,17 @@ graph = builder.compile(checkpointer=...)
 
 官方文档当前列出的端点大致如下：
 
-| 类别 | 端点 | 说明 |
-| --- | --- | --- |
-| 文本/推理 | `Responses`、`Chat Completions` | 日常主力，新项目优先 Responses |
-| 文本/旧版 | `Completions` | 旧版，保留兼容 |
-| Agent/托管 | `Assistants`、`Agents SDK` | 新项目一般直接用 Responses 或 Agents SDK |
-| 批量/训练 | `Batch`、`Fine-tuning` | 降本与定制模型 |
-| 语音 | `Realtime`、`v1/live/sessions`、`Audio/speech`、`Audio/transcriptions`、`Audio/translations` | 实时对话、TTS、转录、翻译 |
-| 图像 | `Images/generations`、`Images/edits` | 生成与编辑 |
-| 检索/安全 | `Embeddings`、`Vector Stores`、`Moderations`、`Decisions` | 向量化、文件检索、内容审核 |
-| 文件 | `Files` | 上传与管理 |
-| 已停用/退役 | `Videos`（文档显示 2026-09-24 停用）、`v1/prompts`（文档显示 2026-11-30 停用） | 新项目不要用 |
+| 类别        | 端点                                                                                         | 说明                                     |
+| ----------- | -------------------------------------------------------------------------------------------- | ---------------------------------------- |
+| 文本/推理   | `Responses`、`Chat Completions`                                                              | 日常主力，新项目优先 Responses           |
+| 文本/旧版   | `Completions`                                                                                | 旧版，保留兼容                           |
+| Agent/托管  | `Assistants`、`Agents SDK`                                                                   | 新项目一般直接用 Responses 或 Agents SDK |
+| 批量/训练   | `Batch`、`Fine-tuning`                                                                       | 降本与定制模型                           |
+| 语音        | `Realtime`、`v1/live/sessions`、`Audio/speech`、`Audio/transcriptions`、`Audio/translations` | 实时对话、TTS、转录、翻译                |
+| 图像        | `Images/generations`、`Images/edits`                                                         | 生成与编辑                               |
+| 检索/安全   | `Embeddings`、`Vector Stores`、`Moderations`、`Decisions`                                    | 向量化、文件检索、内容审核               |
+| 文件        | `Files`                                                                                      | 上传与管理                               |
+| 已停用/退役 | `Videos`（文档显示 2026-09-24 停用）、`v1/prompts`（文档显示 2026-11-30 停用）               | 新项目不要用                             |
 
 > 状态信息会变，动手前以官方文档为准。
 
@@ -414,20 +414,20 @@ uv pip install --python D:/ProgramData/anaconda3/envs/py312/python.exe langchain
 
 ### 7.4 模型名的两层问题
 
-- **协议层**：`qwen...` 不在 LangChain 厂商推断表里，必须显式 `model_provider="openai"` 或写 `openai:qwen-max`
+- **协议层**：`qwen...` 不在 LangChain 厂商推断表里，必须显式 `model_provider="openai"` 或写 `openai:qwen4-max`
 - **业务层**：`qwen4-max` / `qwen3.8-max` 只是字符串透传给百炼，是否有效取决于工作空间实际开通了哪个模型；报 `model not found` 就按控制台里的名称改
 
 ---
 
 ## 8. 学习路线建议
 
-| 阶段 | 只做什么 | 什么时候算过 |
-| --- | --- | --- |
-| 0 | 用 `client.chat.completions.create` 跑通一次百炼调用 | 能解释 `messages`、`role`、取内容的路径 |
-| 1 | 换成 `ChatOpenAI` / `init_chat_model`，练 `invoke()` / `stream()` / `@tool` | 能说清 SDK 方法和框架封装的区别 |
-| 2 | 用 `create_agent(model, tools=[...])`，加 `checkpointer` 和 `thread_id` | 能说清它替你省了哪个循环 |
-| 3 | 需要可控分支时再学 LangGraph `StateGraph` | 能画出分支、回退、中断 |
-| 4 | 按需要查 OpenAI 其他端点：语音 / 图像 / Embeddings | 用到哪个查哪个，不顺手全学 |
+| 阶段 | 只做什么                                                                    | 什么时候算过                            |
+| ---- | --------------------------------------------------------------------------- | --------------------------------------- |
+| 0    | 用 `client.chat.completions.create` 跑通一次百炼调用                        | 能解释 `messages`、`role`、取内容的路径 |
+| 1    | 换成 `ChatOpenAI` / `init_chat_model`，练 `invoke()` / `stream()` / `@tool` | 能说清 SDK 方法和框架封装的区别         |
+| 2    | 用 `create_agent(model, tools=[...])`，加 `checkpointer` 和 `thread_id`     | 能说清它替你省了哪个循环                |
+| 3    | 需要可控分支时再学 LangGraph `StateGraph`                                   | 能画出分支、回退、中断                  |
+| 4    | 按需要查 OpenAI 其他端点：语音 / 图像 / Embeddings                          | 用到哪个查哪个，不顺手全学              |
 
 **核心原则**：一次只在一个层里解决问题。当前你的卡点在第 1 步，不需要往前跳。
 
@@ -435,24 +435,24 @@ uv pip install --python D:/ProgramData/anaconda3/envs/py312/python.exe langchain
 
 ## 附录：结论依据对照
 
-| 本文结论 | 依据 | 类型 |
-| --- | --- | --- |
-| `ChatOpenAI` 是 `langchain-openai` 包里的 chat model 类，`invoke()` 返回 `AIMessage` | LangChain《ChatOpenAI integration》Overview / Invocation | 官方文档 |
-| `ChatOpenAI targets official OpenAI API specifications only`，第三方私有字段不保证保留 | 同上，API scope | 官方文档 |
-| `use_responses_api=True` 可显式切到 Responses；部分特性/模型会自动路由 | 同上，Responses API 章节 | 官方文档 |
-| `init_chat_model` 是统一工厂，支持 `provider:model` 和 `model_provider=` | LangChain《Models》文档 | 官方文档 |
-| 各 provider 集成包实现同一标准接口，换模型不用改业务逻辑 | 同上 | 官方文档 |
-| 参数集合因模型和 provider 而异，完整参数去 integration 页查，provider 专属参数看具体类 | LangChain《Models》文档 | 官方文档 |
-| `ChatQwen` 是 `langchain-qwq` 包里的类，读 `DASHSCOPE_API_KEY`；不等于 `init_chat_model` 能推断 `qwen` 前缀 | LangChain《ChatQwen integration》 | 官方文档 |
-| `create_agent` 是“模型在循环里调用工具”，Agent = Model + Harness | LangChain《Agents》文档 | 官方文档 |
-| `create_agent` 可传 `provider:model` 字符串或模型实例，可用 `langgraph` 的 checkpointer | 同上，Model / Invocation 章节 | 官方文档 |
-| `create_agent` 收到字符串时显式调用 `init_chat_model`；provider → 具体模型类由 `_get_chat_model_creator` 映射 | 本机 `inspect.getsource(create_agent)` 与 `langchain.chat_models.base` | 实测事实 |
-| Responses 是 Chat Completions 的演进，新项目推荐 Responses，内置工具/状态上下文/推理更强 | OpenAI《Migrate to the Responses API》 | 官方文档 |
-| OpenAI 端点清单与 Videos / prompts 停用时间 | OpenAI API 参考、模型页、数据控制页 | 官方文档 |
-| 百炼 OpenAI 兼容端点支持的参数及模型限制（`n` / `presence_penalty` / `temperature` / `enable_thinking`） | 阿里云百炼《OpenAI兼容-Chat》《通用接入指南》《创建响应》 | 官方文档 |
-| 本机 `qwen...` 无法推断 provider、`deepseek-chat` 缺 `langchain-deepseek`、两种 `openai` 写法均能构造 `ChatOpenAI` | 本机 `init_chat_model` 实测 | 实测事实 |
-| conda 求解器重试、`@tool` 未导入报 `NameError`、`.env` 键名与 endpoint | 本机终端与 notebook 输出 | 实测事实 |
-| 学习顺序与“该用哪个方法”的建议 | 由上述文档与实测推导 | 判断/建议 |
+| 本文结论                                                                                                           | 依据                                                                   | 类型      |
+| ------------------------------------------------------------------------------------------------------------------ | ---------------------------------------------------------------------- | --------- |
+| `ChatOpenAI` 是 `langchain-openai` 包里的 chat model 类，`invoke()` 返回 `AIMessage`                               | LangChain《ChatOpenAI integration》Overview / Invocation               | 官方文档  |
+| `ChatOpenAI targets official OpenAI API specifications only`，第三方私有字段不保证保留                             | 同上，API scope                                                        | 官方文档  |
+| `use_responses_api=True` 可显式切到 Responses；部分特性/模型会自动路由                                             | 同上，Responses API 章节                                               | 官方文档  |
+| `init_chat_model` 是统一工厂，支持 `provider:model` 和 `model_provider=`                                           | LangChain《Models》文档                                                | 官方文档  |
+| 各 provider 集成包实现同一标准接口，换模型不用改业务逻辑                                                           | 同上                                                                   | 官方文档  |
+| 参数集合因模型和 provider 而异，完整参数去 integration 页查，provider 专属参数看具体类                             | LangChain《Models》文档                                                | 官方文档  |
+| `ChatQwen` 是 `langchain-qwq` 包里的类，读 `DASHSCOPE_API_KEY`；不等于 `init_chat_model` 能推断 `qwen` 前缀        | LangChain《ChatQwen integration》                                      | 官方文档  |
+| `create_agent` 是“模型在循环里调用工具”，Agent = Model + Harness                                                   | LangChain《Agents》文档                                                | 官方文档  |
+| `create_agent` 可传 `provider:model` 字符串或模型实例，可用 `langgraph` 的 checkpointer                            | 同上，Model / Invocation 章节                                          | 官方文档  |
+| `create_agent` 收到字符串时显式调用 `init_chat_model`；provider → 具体模型类由 `_get_chat_model_creator` 映射      | 本机 `inspect.getsource(create_agent)` 与 `langchain.chat_models.base` | 实测事实  |
+| Responses 是 Chat Completions 的演进，新项目推荐 Responses，内置工具/状态上下文/推理更强                           | OpenAI《Migrate to the Responses API》                                 | 官方文档  |
+| OpenAI 端点清单与 Videos / prompts 停用时间                                                                        | OpenAI API 参考、模型页、数据控制页                                    | 官方文档  |
+| 百炼 OpenAI 兼容端点支持的参数及模型限制（`n` / `presence_penalty` / `temperature` / `enable_thinking`）           | 阿里云百炼《OpenAI兼容-Chat》《通用接入指南》《创建响应》              | 官方文档  |
+| 本机 `qwen...` 无法推断 provider、`deepseek-chat` 缺 `langchain-deepseek`、两种 `openai` 写法均能构造 `ChatOpenAI` | 本机 `init_chat_model` 实测                                            | 实测事实  |
+| conda 求解器重试、`@tool` 未导入报 `NameError`、`.env` 键名与 endpoint                                             | 本机终端与 notebook 输出                                               | 实测事实  |
+| 学习顺序与“该用哪个方法”的建议                                                                                     | 由上述文档与实测推导                                                   | 判断/建议 |
 
 > 说明：官方文档内容会随版本变化；本文引用的是 2026-11-30 查到的页面。本机实测结果只对你当前的 `py312` 环境负责。
 

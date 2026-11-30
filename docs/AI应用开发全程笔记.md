@@ -18,15 +18,16 @@ source: B 站课程字幕 87 集
 
 一个常被忽略的事实：**这门课真正的分水岭在集 28**。前 27 集是在"用"LangChain，从 28 集起开始拆它的运行时——context 怎么注入、state 怎么落地、中间件怎么拦、图怎么走。学完前半段你能写出 demo，学完后半段你才知道 demo 为什么在线上会崩。
 
-| 模块 | 集号 | 你学到的东西 | 能不能独立交付 |
-| --- | --- | --- | --- |
-| AI 通识 | [00–12](https://www.bilibili.com/video/BV178w1z7EHQ?p=1) | 模型的边界在哪、API 长什么样、环境怎么搭 | 能调通任意一家模型 |
-| LangChain 入门 | [13–27](https://www.bilibili.com/video/BV178w1z7EHQ?p=14) | 模型/消息/提示词/工具/记忆五大件 | 能交付一个带工具和记忆的 Agent |
-| Agent 进阶 | [28–42](https://www.bilibili.com/video/BV178w1z7EHQ?p=29) | 身份注入、状态累积、流程拦截、外部工具协议、多智能体 | 能做可管控、可审计的业务 Agent |
-| RAG | [43–69](https://www.bilibili.com/video/BV178w1z7EHQ?p=44) | 私有知识从文档到可检索的全链路 | 能做企业知识库问答 |
-| LangGraph | [70–86](https://www.bilibili.com/video/BV178w1z7EHQ?p=71) | 把 Agent 从"黑盒循环"改成"可画出来的图" | 能做流程确定、可回滚的复杂系统 |
+| 模块           | 集号                                                      | 你学到的东西                                         | 能不能独立交付                 |
+| -------------- | --------------------------------------------------------- | ---------------------------------------------------- | ------------------------------ |
+| AI 通识        | [00–12](https://www.bilibili.com/video/BV178w1z7EHQ?p=1)  | 模型的边界在哪、API 长什么样、环境怎么搭             | 能调通任意一家模型             |
+| LangChain 入门 | [13–27](https://www.bilibili.com/video/BV178w1z7EHQ?p=14) | 模型/消息/提示词/工具/记忆五大件                     | 能交付一个带工具和记忆的 Agent |
+| Agent 进阶     | [28–42](https://www.bilibili.com/video/BV178w1z7EHQ?p=29) | 身份注入、状态累积、流程拦截、外部工具协议、多智能体 | 能做可管控、可审计的业务 Agent |
+| RAG            | [43–69](https://www.bilibili.com/video/BV178w1z7EHQ?p=44) | 私有知识从文档到可检索的全链路                       | 能做企业知识库问答             |
+| LangGraph      | [70–86](https://www.bilibili.com/video/BV178w1z7EHQ?p=71) | 把 Agent 从"黑盒循环"改成"可画出来的图"              | 能做流程确定、可回滚的复杂系统 |
 
 > **怎么用这份笔记**
+>
 > - **第一遍**：只读每节的「一句话结论」和对比表，建立地图。
 > - **第二遍**：跟着代码块敲，遇到报错先查文末「高频踩坑清单」。
 > - **复习**：只看时间戳和加粗的 API 名，能回忆出上下文就算过。
@@ -39,7 +40,7 @@ source: B 站课程字幕 87 集
 - `[00:00]` **Agent 时间线**：2022-11-30 ChatGPT 发布 → 2023 AutoGPT（能按任务自动生成提示词、自主运行）→ 2024 Deep Research（自主 Web 搜索与深度推理）→ 2025 Manus（多智能体协作）。
 - `[01:07]` **企业需求**：自动化工作流、AI 数据分析辅助战略规划、7×24 智能客服替代人工——Agent 开发岗位需求井喷。
 - `[01:24]` **复杂度从哪来**：单个平台内部就要做接入网关、路由、深度推理、记忆管理、工具执行、会话管理等多层细节，所以才需要 LangChain 这类框架来收敛。
-- `[02:33]` **版本陷阱**：开课时 LangChain 已到 1.2，但市面课程仍大量讲链式开发；官网首页标题已改成 *ship agents that wow*，chain 这个词从首页消失了。
+- `[02:33]` **版本陷阱**：开课时 LangChain 已到 1.2，但市面课程仍大量讲链式开发；官网首页标题已改成 _ship agents that wow_，chain 这个词从首页消失了。
 - `[03:09]` **框架排序**：零代码的 LangSmith Agent Builder 排第一，其后是 deep agents（复杂多智能体）、LangChain（基础 Agent 开发）、LangGraph（工作流编排）。
 - `[04:34]` **课程四部分**：① Agent 入门（通识 + LangChain 核心组件 + LangSmith + 私厨案例）② Agent 进阶（上下文、runtime、中间件、MCP、multi-agent）③ RAG（原理、Milvus、检索优化、知识库）④ LangGraph（概念、流程控制、记忆、workflow 模式）。
 
@@ -113,12 +114,12 @@ source: B 站课程字幕 87 集
 - `[09:08]` **应用结构**：传统外部应用作入口（界面、登录、鉴权、上传）→ 需要聊天时调模型服务的 HTTP API → 拿到回答再回给用户。
 - `[10:43]` **合规**：用户提问进模型前、模型结果回用户前都要过滤，拦截非法提问与敏感输出——这部分也得传统应用来扛。
 
-| 任务类型 | 例子 | 谁更擅长 | 原因 |
-| --- | --- | --- | --- |
-| 模糊问题处理 | 写一首关于秋天的诗 | 大模型 | 没有唯一答案，需要语义理解与创造 |
-| 复杂模式识别 | 判断图片是猫还是狗 | 大模型 | 特征空间高维，规则写不出来 |
-| 确定性逻辑 | 算 987×654 | 传统程序 | 模型本质是预测 token，做不了真正的运算 |
-| 精确控制 | 订单支付、扣库存 | 传统程序 | 要求 100% 可靠、可审计、可回滚 |
+| 任务类型     | 例子               | 谁更擅长 | 原因                                   |
+| ------------ | ------------------ | -------- | -------------------------------------- |
+| 模糊问题处理 | 写一首关于秋天的诗 | 大模型   | 没有唯一答案，需要语义理解与创造       |
+| 复杂模式识别 | 判断图片是猫还是狗 | 大模型   | 特征空间高维，规则写不出来             |
+| 确定性逻辑   | 算 987×654         | 传统程序 | 模型本质是预测 token，做不了真正的运算 |
+| 精确控制     | 订单支付、扣库存   | 传统程序 | 要求 100% 可靠、可审计、可回滚         |
 
 > **开发大模型应用只需盯两件事**
 > ① 划分能力边界（哪些交给模型、哪些必须写代码）；② 学会正确调用模型 API。剩下的都是这两件事的排列组合。
@@ -133,14 +134,14 @@ source: B 站课程字幕 87 集
 - `[01:22]` **厂商自营**：DeepSeek、月之暗面（Kimi）、智谱，只卖自家模型 API，本质仍是云服务。
 - `[02:24]` **私有部署**：自购服务器与显卡；最省事的方案是 Ollama——装完即对外暴露 HTTP 接口，但默认不带任何模型，定位类似 Docker。
 
-| 维度 | 公有云 API | 私有化部署 |
-| --- | --- | --- |
-| 初始成本 | 低，按 token 付费 | 高，显卡 + 运维 |
-| 长期成本 | 调用量大时很贵 | 边际成本接近零 |
-| 数据安全 | 数据经第三方服务器 | 不出内网 |
-| 网络依赖 | 依赖外网 | 内网可跑 |
-| 可定制 | 只能调参，不能改权重 | 可微调、可换模型 |
-| 适合谁 | 小团队快速上线、验证想法 | 国企、政府、医疗等强隐私场景 |
+| 维度     | 公有云 API               | 私有化部署                   |
+| -------- | ------------------------ | ---------------------------- |
+| 初始成本 | 低，按 token 付费        | 高，显卡 + 运维              |
+| 长期成本 | 调用量大时很贵           | 边际成本接近零               |
+| 数据安全 | 数据经第三方服务器       | 不出内网                     |
+| 网络依赖 | 依赖外网                 | 内网可跑                     |
+| 可定制   | 只能调参，不能改权重     | 可微调、可换模型             |
+| 适合谁   | 小团队快速上线、验证想法 | 国企、政府、医疗等强隐私场景 |
 
 > **一句话选型**
 > 判断维度就两个：**钱花在哪、数据给谁**。三种方式对比完其实只有两类——公共云服务 vs 私有化部署。
@@ -152,6 +153,7 @@ source: B 站课程字幕 87 集
 > 08 Ollama 本地跑模型。装完监听 `11434`，**不需要 API Key**。模型标签 `:2b/4b/9b…` 是参数量，B = billion。命令体系对标 Docker：run / stop / pull / push。
 
 > **Ollama 三个必知**
+>
 > - 别双击安装——默认装 C 盘且模型也堆在 C 盘。用 `OllamaSetup.exe /DIR="D:\develop\Ollama"` 指定目录。
 > - 装模型前先去 Settings → **Model location** 改盘，否则几十 G 全塞系统盘。
 > - **11434 端口绝不能暴露到公网**，没有鉴权，会被盗刷。要对外必须先架网关拦截。
@@ -320,6 +322,7 @@ for m in resp["messages"]:
 > 图 2-1 ReAct 回路：模型只做决策，执行永远在本地
 
 > **三个必踩的坑**
+>
 > - 漏装 `langchain-deepseek`——后面所有 `init_chat_model("deepseek-...")` 直接报错。
 > - 工具返回值用英文（`sunny` 而不是"晴"），模型识别更稳。
 > - 直接 `print(resp)` 得到一团对象，用 `model_dump_json(indent=2)` 逐条打印才能看清执行链路。
@@ -334,7 +337,7 @@ for m in resp["messages"]:
 - `[01:20]` **老方式仍兼容**：`ChatOpenAI`、`ChatDeepSeek`、`ChatOllama` 一一对应，手动 new 对象。缺点是切模型要 import 一堆类。
 - `[02:24]` **推荐方式**：`init_chat_model` 只传模型名，LangChain 按前缀推断厂商（`gpt-`、`claude-`、`gemini-`、`deepseek-`），自动读环境变量与内置 base_url。
 - `[03:27]` **三步**：装 `langchain` + 厂商包 → 配环境变量（`DEEPSEEK_API_KEY` / `OPENAI_API_KEY` / `ANTHROPIC_API_KEY`，**键名写错就加载不到**）→ 调用。
-- `[09:55]` **推断不了的模型**：百炼 `qwen-max` 不在推断列表，要 `model_provider="openai"` 伪装 + 手动传 `base_url` / `api_key`，否则会去连 OpenAI 的地址；Ollama、HuggingFace 同理。
+- `[09:55]` **推断不了的模型**：百炼 `qwen4-max` 不在推断列表，要 `model_provider="openai"` 伪装 + 手动传 `base_url` / `api_key`，否则会去连 OpenAI 的地址；Ollama、HuggingFace 同理。
 - `[14:24]` **完全不兼容时**：装 `langchain-community` + `dashscope`，用 `ChatTongyi`，它会自己读 `DASHSCOPE_API_KEY`。
 
 ```python
@@ -343,9 +346,9 @@ from langchain.chat_models import init_chat_model
 # 1) 自动推断
 model = init_chat_model("deepseek-chat")
 
-# 2) 百炼 qwen-max：伪装 OpenAI + 手动 base_url/api_key
+# 2) 百炼 qwen4-max：伪装 OpenAI + 手动 base_url/api_key
 qwen = init_chat_model(
-    "qwen-max",
+    "qwen4-max",
     model_provider="openai",
     base_url=os.getenv("DASHSCOPE_BASE_URL"),
     api_key=os.getenv("DASHSCOPE_API_KEY"),
@@ -626,6 +629,7 @@ agent = create_agent(model="deepseek-chat", middleware=[middleware],
 ```
 
 > **三个坑，每个都能卡一小时**
+>
 > - **千万不要在代码里加 checkpointer**——一键部署模式下平台自动提供，自己加了反而报错。
 > - `langgraph.json` 里 `:agent` 是文件内的变量名，路径写错就启动失败。
 > - 启动报 GBK 编码错误：该命令按本地编码读文件，**.env 里不要写中文注释**。
@@ -705,11 +709,11 @@ for message in stream.messages:
 
 > 图 3-1 三层作用域嵌套：越往里生命周期越短
 
-| 对象 | 生命周期 | 读写 | 典型用途 | 怎么用 |
-| --- | --- | --- | --- | --- |
-| context | 单次调用 | 只读 | 用户身份、租户、配置开关 | context_schema= + 调用时 context= |
-| state | 同一 thread_id | 读写 | 历史消息、任务中间状态、计数器 | state_schema= + checkpointer |
-| store | 跨会话 | 读写 | 用户偏好、长期画像 | store=，工具内手动 get/put |
+| 对象    | 生命周期       | 读写 | 典型用途                       | 怎么用                            |
+| ------- | -------------- | ---- | ------------------------------ | --------------------------------- |
+| context | 单次调用       | 只读 | 用户身份、租户、配置开关       | context_schema= + 调用时 context= |
+| state   | 同一 thread_id | 读写 | 历史消息、任务中间状态、计数器 | state_schema= + checkpointer      |
+| store   | 跨会话         | 读写 | 用户偏好、长期画像             | store=，工具内手动 get/put        |
 
 #### [29](https://www.bilibili.com/video/BV178w1z7EHQ?p=30) Runtime · Context
 
@@ -835,15 +839,15 @@ agent = create_agent(model="deepseek-chat", tools=[...],
 
 官方已经写好九个，最常用的是 PII 脱敏与模型 fallback。
 
-| 中间件 | 解决什么 |
-| --- | --- |
-| ToolErrorMiddleware | 捕获工具报错，把错误信息发给模型，而不是整个流程崩掉 |
-| ToolRetryMiddleware / ModelRetryMiddleware | 工具 / 模型失败自动重试 |
-| ModelFallbackMiddleware | 主模型失败自动换备用模型 |
-| SummarizationMiddleware | 历史消息超限时压缩成摘要 |
-| HumanInTheLoopMiddleware | 危险操作前中断，等人工批准 |
-| ModelCallLimitMiddleware / ToolCallLimitMiddleware | 调用次数限流，防死循环烧钱 |
-| PIIDetectionMiddleware | 检测并处理邮箱、信用卡、手机号等敏感信息 |
+| 中间件                                             | 解决什么                                             |
+| -------------------------------------------------- | ---------------------------------------------------- |
+| ToolErrorMiddleware                                | 捕获工具报错，把错误信息发给模型，而不是整个流程崩掉 |
+| ToolRetryMiddleware / ModelRetryMiddleware         | 工具 / 模型失败自动重试                              |
+| ModelFallbackMiddleware                            | 主模型失败自动换备用模型                             |
+| SummarizationMiddleware                            | 历史消息超限时压缩成摘要                             |
+| HumanInTheLoopMiddleware                           | 危险操作前中断，等人工批准                           |
+| ModelCallLimitMiddleware / ToolCallLimitMiddleware | 调用次数限流，防死循环烧钱                           |
+| PIIDetectionMiddleware                             | 检测并处理邮箱、信用卡、手机号等敏感信息             |
 
 - `[06:16]` **四种处理策略**：`redact`（固定格式替换）、`mask`（星号）、`hash`（哈希值）、`block`/`reject`（抛异常终止）。默认是 **reject**。
 - `[06:16]` **作用范围**：`apply_to_input` 只处理用户消息、`apply_to_output` 只处理 AI 消息；默认 input=true、output=false。
@@ -1027,6 +1031,7 @@ resp = await agent.ainvoke({"messages": [...]})
 ```
 
 > **四个实战细节**
+>
 > - Windows 上必须先在 notebook 顶部执行事件循环配置段，否则直接报错。
 > - stdio 模式**不要手动启动 Server**——它要作为 client 的子进程被拉起；且必须写成独立 `.py` 文件。
 > - 每个工具函数必须写 docstring，模型靠它判断何时调用。
@@ -1038,12 +1043,12 @@ resp = await agent.ainvoke({"messages": [...]})
 
 四个维度（分布式开发 / 并行 / multi-hop / 能否直接对话用户）对比四种模式。
 
-| 模式 | 结构 | 分布式开发 | 并行 | multi-hop | 子 Agent 直面用户 |
-| --- | --- | --- | --- | --- | --- |
-| sub agents | 主 Agent + 多个子 Agent，子 Agent 结果必须回传主 Agent | ✓ | ✓ | ✓ | ✗ |
-| hand off | 无主次，流程固定，需 LangGraph 预定义 | ✓ | ✗ | ✓ | ✓ |
-| skills | 只有一个 Agent，按需动态加载能力（类似 Claude Code） | ✗ | ✗ | ✗ | ✓ |
-| router | 路由 Agent 做意图识别，分发到互斥子 Agent，再经审核 Agent 输出 | ✓ | ✗ | ✗ | ✗ |
+| 模式       | 结构                                                           | 分布式开发 | 并行 | multi-hop | 子 Agent 直面用户 |
+| ---------- | -------------------------------------------------------------- | ---------- | ---- | --------- | ----------------- |
+| sub agents | 主 Agent + 多个子 Agent，子 Agent 结果必须回传主 Agent         | ✓          | ✓    | ✓         | ✗                 |
+| hand off   | 无主次，流程固定，需 LangGraph 预定义                          | ✓          | ✗    | ✓         | ✓                 |
+| skills     | 只有一个 Agent，按需动态加载能力（类似 Claude Code）           | ✗          | ✗    | ✗         | ✓                 |
+| router     | 路由 Agent 做意图识别，分发到互斥子 Agent，再经审核 Agent 输出 | ✓          | ✗    | ✗         | ✗                 |
 
 #### [42](https://www.bilibili.com/video/BV178w1z7EHQ?p=43) 案例：婚礼策划 Agent
 
@@ -1071,6 +1076,7 @@ def update_state(origin: str, destination: str, guest_count: int,
 ```
 
 > **子 Agent 的三个提示词约束**
+>
 > - 必须明写"你不能追问任何后续问题"——它无法与用户交互，追问没人回答。
 > - 必须给出"最佳"的判定标准（价格最低 / 时长最短 / 容量满足 / 评价最高），否则模型无从判断。
 > - locale 参数传 `zh-CN`，传 `zh` 或 `CN` 都不对（这是 KB 工具的 bug，工具描述写的是国家码，实际要语言码）。
@@ -1186,15 +1192,15 @@ result.save("output")
 - `[00:35]` **核心权衡**：块小 → 向量语义精准但信息量少；块大 → 语义泛化（相似度算不准）但完整度高。
 - `[06:12]` **两个指标分工**：语义完整度决定生成质量（例："等待期 180 天"+"意外无等待期"+"合同终止条款"必须在一起）；向量精准度决定能否命中。二者都重要。
 
-| 策略 | 怎么做 | 代价 | 适用 |
-| --- | --- | --- | --- |
-| 语义切分 | 算相邻句子语义相似度，在骤降处切 | 最准，但成本最高 | 准确率优先、不计成本 |
-| 固定长度 | 数够 N 个字符/token 就切 | 简单暴力，常把句子拦腰断 | 快速验证 |
-| 递归切分 | 多级分隔符，超长才降级细分 | 实现简单，效果稳 | 实际最常用 |
-| 滑动窗口 | 相邻块重叠 10%–20% | 增加存储与召回冗余 | 与前两种组合 |
-| 结构感知 | 按 Markdown 标题 / HTML 标签切 | 要求文档本身结构严格 | 结构化文档 |
+| 策略     | 怎么做                           | 代价                     | 适用                 |
+| -------- | -------------------------------- | ------------------------ | -------------------- |
+| 语义切分 | 算相邻句子语义相似度，在骤降处切 | 最准，但成本最高         | 准确率优先、不计成本 |
+| 固定长度 | 数够 N 个字符/token 就切         | 简单暴力，常把句子拦腰断 | 快速验证             |
+| 递归切分 | 多级分隔符，超长才降级细分       | 实现简单，效果稳         | 实际最常用           |
+| 滑动窗口 | 相邻块重叠 10%–20%               | 增加存储与召回冗余       | 与前两种组合         |
+| 结构感知 | 按 Markdown 标题 / HTML 标签切   | 要求文档本身结构严格     | 结构化文档           |
 
-** **统一接口只有两个方法**：`split_text(str) -> list[str]` 与 `split_documents(docs) -> list[Document]`。给大字符串还小字符串列表，给大 Document 还小 Document 列表。
+\*\* **统一接口只有两个方法**：`split_text(str) -> list[str]` 与 `split_documents(docs) -> list[Document]`。给大字符串还小字符串列表，给大 Document 还小 Document 列表。
 
 #### [50](https://www.bilibili.com/video/BV178w1z7EHQ?p=51) 固定长度与递归切分
 
@@ -1317,11 +1323,11 @@ docs = store.similarity_search_with_score("...", k=2)   # [(Document, score)]
 - `[06:10]` **Agentic（动态判断）**：把"要不要检索"交给模型。简单问题直接答，复杂才检索。拓展性强、可绑更多工具，但可控性弱。
 - `[07:28]` **Hybrid**：两者结合 + **答案验证**环节。可控性与拓展性中等、延迟更高、实现最复杂，必须用 LangGraph，适合对质量要求极高的领域。
 
-| 架构 | 检索时机 | 可控性 | 拓展性 | 延迟 | 典型场景 |
-| --- | --- | --- | --- | --- | --- |
-| 2-Step | 每次必检索 | 最高 | 弱 | 最低 | 文档问答机器人 |
-| Agentic | 模型决定 | 弱 | 最强 | 中 | 多工具智能助手 |
-| Hybrid | 模型决定 + 结果验证 | 中 | 中 | 最高 | 医疗、法律等高质量场景 |
+| 架构    | 检索时机            | 可控性 | 拓展性 | 延迟 | 典型场景               |
+| ------- | ------------------- | ------ | ------ | ---- | ---------------------- |
+| 2-Step  | 每次必检索          | 最高   | 弱     | 最低 | 文档问答机器人         |
+| Agentic | 模型决定            | 弱     | 最强   | 中   | 多工具智能助手         |
+| Hybrid  | 模型决定 + 结果验证 | 中     | 中     | 最高 | 医疗、法律等高质量场景 |
 
 #### [58](https://www.bilibili.com/video/BV178w1z7EHQ?p=59) 2-Step 架构
 
@@ -1393,13 +1399,13 @@ docker compose ps      # milvus / etcd / minio / attu 全部 healthy
 
 table↔Collection、column↔Field、row↔Entity。建库顺序也和 MySQL 一样：先结构、再索引、才写数据。
 
-| MySQL | Milvus | 说明 |
-| --- | --- | --- |
-| table | Collection | 一组结构相同的数据；不同业务用不同 collection 隔离 |
-| column | Field | 描述某个属性；有 field_name / data_type / is_primary / auto_id / max_length / dim |
-| row | Entity | 一条数据 |
-| schema | CollectionSchema | 字段与类型的约束 |
-| index | IndexParams | 标量用 BITMAP / INVERTED，向量用 IVF / HNSW / AUTOINDEX |
+| MySQL  | Milvus           | 说明                                                                              |
+| ------ | ---------------- | --------------------------------------------------------------------------------- |
+| table  | Collection       | 一组结构相同的数据；不同业务用不同 collection 隔离                                |
+| column | Field            | 描述某个属性；有 field_name / data_type / is_primary / auto_id / max_length / dim |
+| row    | Entity           | 一条数据                                                                          |
+| schema | CollectionSchema | 字段与类型的约束                                                                  |
+| index  | IndexParams      | 标量用 BITMAP / INVERTED，向量用 IVF / HNSW / AUTOINDEX                           |
 
 **数据类型**：`VARCHAR`（长度由 max_length 指定，不是 `varchar(255)` 那种写法）、`INT32` / `INT64`、`ARRAY`、`FLOAT_VECTOR`（稠密）、`SPARSE_FLOAT_VECTOR`（稀疏）。
 
@@ -1484,11 +1490,11 @@ def dense_search(query):
 
 两种检索各有盲区，于是有了"多路召回 + 融合"。课程给了三种融合方式，差别在**用什么信息决定排序**：分数、名次、还是让模型重读一遍。
 
-| 方式 | 依据 | 公式 / 做法 | 优点 | 缺点 |
-| --- | --- | --- | --- | --- |
-| WeightedRanker | 归一化后的分数 | score = Σ wᵢ·sᵢ | 可给某一路加权 | 必须先归一化；权重和为 1；路数一多不好分摊 |
-| RRFRanker | 名次 | score = Σ 1/(k+rank)，k 默认 60 | 与分数量级解耦，支持任意路数 | 不能加权，各路地位相同 |
-| Cross-Encoder | 模型重读「问题+文档」 | 初筛 top 5/10 → reranker 精排 | 精度最高 | 慢，只能处理少量候选 |
+| 方式           | 依据                  | 公式 / 做法                     | 优点                         | 缺点                                       |
+| -------------- | --------------------- | ------------------------------- | ---------------------------- | ------------------------------------------ |
+| WeightedRanker | 归一化后的分数        | score = Σ wᵢ·sᵢ                 | 可给某一路加权               | 必须先归一化；权重和为 1；路数一多不好分摊 |
+| RRFRanker      | 名次                  | score = Σ 1/(k+rank)，k 默认 60 | 与分数量级解耦，支持任意路数 | 不能加权，各路地位相同                     |
+| Cross-Encoder  | 模型重读「问题+文档」 | 初筛 top 5/10 → reranker 精排   | 精度最高                     | 慢，只能处理少量候选                       |
 
 #### [67](https://www.bilibili.com/video/BV178w1z7EHQ?p=68) 加权融合
 
@@ -1800,15 +1806,15 @@ graph = builder.compile()
 
 官方 workflows + agents 页给了五类。判断标准是"流程由谁决定"。
 
-| 模式 | 结构 | 典型场景 |
-| --- | --- | --- |
-| Prompt chaining | 前一步输出作为后一步输入，可插入"门控"路由 | 大纲 → 初稿 → 润色 → 校对 → 翻译 |
-| Parallelization | 一节点用普通边连多个节点 | 拆子任务提效率，或同任务多路对比取优 |
-| Orchestrator-worker | worker 数量由 orchestrator 动态决定，用 Send 生成 | deep researcher 这类复杂报告 |
-| Evaluator-optimizer | 生成 → 评估 → 不达标重生成，可循环 | 代码生成、翻译质量优化 |
-| Routing | 条件边按意图分流 | 智能客服、多功能助手 |
+| 模式                | 结构                                              | 典型场景                             |
+| ------------------- | ------------------------------------------------- | ------------------------------------ |
+| Prompt chaining     | 前一步输出作为后一步输入，可插入"门控"路由        | 大纲 → 初稿 → 润色 → 校对 → 翻译     |
+| Parallelization     | 一节点用普通边连多个节点                          | 拆子任务提效率，或同任务多路对比取优 |
+| Orchestrator-worker | worker 数量由 orchestrator 动态决定，用 Send 生成 | deep researcher 这类复杂报告         |
+| Evaluator-optimizer | 生成 → 评估 → 不达标重生成，可循环                | 代码生成、翻译质量优化               |
+| Routing             | 条件边按意图分流                                  | 智能客服、多功能助手                 |
 
-** ** ** ** ** **子图嵌套不算独立工作流**：把多个 graph 拆开各自编排再嵌套，用于控制单图规模（几十上百节点难维护）。
+\*\* \*\* \*\* \*\* \*\* **子图嵌套不算独立工作流**：把多个 graph 拆开各自编排再嵌套，用于控制单图规模（几十上百节点难维护）。
 
 #### [84](https://www.bilibili.com/video/BV178w1z7EHQ?p=85) 路由模式
 
@@ -1859,49 +1865,49 @@ def weather_node(state: IntentState):
 
 把全课的 API 按"你要干什么"重新排一遍。复习时盖住右列，看场景能否默写出来。
 
-| 我要干什么 | 怎么写 | 关键点 |
-| --- | --- | --- |
-| 按模型名初始化 | init_chat_model("deepseek-chat") | 前缀推断厂商 + 自动读环境变量 |
-| 用不支持的模型 | model_provider="openai", base_url=... | 伪装 OpenAI，必须手传 base_url |
-| 阻塞调用 | model.invoke(msg) | 可传字符串或消息列表 |
-| 流式调用 | for chunk in model.stream(...) | 生成器，遍历才发请求 |
-| 创建 Agent | create_agent(model=, tools=, system_prompt=) | system_prompt 一次设定，别每轮传 |
-| 让 Agent 逐字输出 | agent.stream(..., stream_mode="messages") | 返回 (chunk, metadata) 二元组 |
-| 结构化输出 | response_format=PydanticModel | 结果取 resp["structured_response"] |
-| 定义工具 | @tool + docstring | 函数名=工具名，注释=描述 |
-| 约束工具参数 | @tool(args_schema=Model) | 枚举用 Literal 限死 |
-| 加会话记忆 | create_agent(checkpointer=InMemorySaver()) | 调用传 thread_id |
-| 换数据库记忆 | SqliteSaver(conn) + setup() | check_same_thread=False |
-| 压缩过长历史 | SummarizationMiddleware(trigger=, keep=) | 不能替代 checkpointer |
-| 注入用户身份 | context_schema= + ToolRuntime[T] | 框架注入，模型看不见 |
-| 累积会话状态 | state_schema= + Command(update=) | 必须配 checkpointer |
-| 跨会话记偏好 | store.get/put(namespace, key) | namespace 是元组 |
-| 拦截请求 | @before_model / @before_agent | 返回 dict 更新 state |
-| 改模型请求参数 | request.override(model_settings=) | runtime 从 request.runtime 取 |
-| 失败重试 | @wrap_model_call + try/except | 只有 wrap 能环绕异常 |
-| 危险操作确认 | HumanInTheLoopMiddleware(interrupt_on=) | 恢复用 Command(resume=) |
-| 提前结束流程 | {"jump_to": "end", "messages": [...]} | 必须声明 can_jump_to |
-| 连外部 MCP | MultiServerMCPClient({...}).get_tools() | 必须补 transport，全链路 await |
-| 自建 MCP Server | FastMCP("name") + @mcp.tool | mcp.run(transport="stdio")，独立 py 文件 |
-| 加载文档 | Loader(...).load() → list[Document] | 统一字段 page_content |
-| 递归切分 | RecursiveCharacterTextSplitter(...) | size ≤1000，overlap 10–20% |
-| 按标题切分 | MarkdownHeaderTextSplitter(...) | 返回 list[Document] 不是 str |
-| 文本转向量 | embed_query / embed_documents | 建库与查询必须同模型 |
-| 向量库增删查 | add_documents / delete / similarity_search | k 默认 4 |
-| 2-Step RAG | @dynamic_prompt | 返回值即系统提示词 |
-| Agentic RAG | 检索封成 @tool | 返回值就是上下文 |
-| Milvus 建库 | create_schema → add_field → create_collection | id / dense / sparse 必有 |
-| 稠密/稀疏检索 | client.search(anns_field=...) | 换字段即换检索类型 |
-| 混合检索 | AnnSearchRequest + hybrid_search | param 必须给 {} |
-| 按名次融合 | RRFRanker() | k 默认 60 |
-| 精排 | Function(function_type=RERANK, ...) | 绑定 query，每次新建 |
-| 建 LangGraph 图 | StateGraph(State) → add_node/add_edge → compile() | state 必须继承 TypedDict |
-| 列表累加字段 | Annotated[list[str], operator.add] | 默认 reducer 是覆盖 |
-| 条件分支 | add_conditional_edges + Literal | 不写 Literal 分支消失 |
-| 节点内路由 | Command(update=, goto=) | 泛型 Command[Literal[...]] |
-| 图加记忆 | builder.compile(checkpointer=...) | 唯一注入点 |
-| 给模型绑工具 | model.bind_tools(tools) | 配 ToolNode + tools_condition |
-| 子图当节点 | add_node("x", sub_graph) | 共享 checkpointer 与同名字段 |
+| 我要干什么        | 怎么写                                            | 关键点                                   |
+| ----------------- | ------------------------------------------------- | ---------------------------------------- |
+| 按模型名初始化    | init_chat_model("deepseek-chat")                  | 前缀推断厂商 + 自动读环境变量            |
+| 用不支持的模型    | model_provider="openai", base_url=...             | 伪装 OpenAI，必须手传 base_url           |
+| 阻塞调用          | model.invoke(msg)                                 | 可传字符串或消息列表                     |
+| 流式调用          | for chunk in model.stream(...)                    | 生成器，遍历才发请求                     |
+| 创建 Agent        | create_agent(model=, tools=, system_prompt=)      | system_prompt 一次设定，别每轮传         |
+| 让 Agent 逐字输出 | agent.stream(..., stream_mode="messages")         | 返回 (chunk, metadata) 二元组            |
+| 结构化输出        | response_format=PydanticModel                     | 结果取 resp["structured_response"]       |
+| 定义工具          | @tool + docstring                                 | 函数名=工具名，注释=描述                 |
+| 约束工具参数      | @tool(args_schema=Model)                          | 枚举用 Literal 限死                      |
+| 加会话记忆        | create_agent(checkpointer=InMemorySaver())        | 调用传 thread_id                         |
+| 换数据库记忆      | SqliteSaver(conn) + setup()                       | check_same_thread=False                  |
+| 压缩过长历史      | SummarizationMiddleware(trigger=, keep=)          | 不能替代 checkpointer                    |
+| 注入用户身份      | context_schema= + ToolRuntime[T]                  | 框架注入，模型看不见                     |
+| 累积会话状态      | state_schema= + Command(update=)                  | 必须配 checkpointer                      |
+| 跨会话记偏好      | store.get/put(namespace, key)                     | namespace 是元组                         |
+| 拦截请求          | @before_model / @before_agent                     | 返回 dict 更新 state                     |
+| 改模型请求参数    | request.override(model_settings=)                 | runtime 从 request.runtime 取            |
+| 失败重试          | @wrap_model_call + try/except                     | 只有 wrap 能环绕异常                     |
+| 危险操作确认      | HumanInTheLoopMiddleware(interrupt_on=)           | 恢复用 Command(resume=)                  |
+| 提前结束流程      | {"jump_to": "end", "messages": [...]}             | 必须声明 can_jump_to                     |
+| 连外部 MCP        | MultiServerMCPClient({...}).get_tools()           | 必须补 transport，全链路 await           |
+| 自建 MCP Server   | FastMCP("name") + @mcp.tool                       | mcp.run(transport="stdio")，独立 py 文件 |
+| 加载文档          | Loader(...).load() → list[Document]               | 统一字段 page_content                    |
+| 递归切分          | RecursiveCharacterTextSplitter(...)               | size ≤1000，overlap 10–20%               |
+| 按标题切分        | MarkdownHeaderTextSplitter(...)                   | 返回 list[Document] 不是 str             |
+| 文本转向量        | embed_query / embed_documents                     | 建库与查询必须同模型                     |
+| 向量库增删查      | add_documents / delete / similarity_search        | k 默认 4                                 |
+| 2-Step RAG        | @dynamic_prompt                                   | 返回值即系统提示词                       |
+| Agentic RAG       | 检索封成 @tool                                    | 返回值就是上下文                         |
+| Milvus 建库       | create_schema → add_field → create_collection     | id / dense / sparse 必有                 |
+| 稠密/稀疏检索     | client.search(anns_field=...)                     | 换字段即换检索类型                       |
+| 混合检索          | AnnSearchRequest + hybrid_search                  | param 必须给 {}                          |
+| 按名次融合        | RRFRanker()                                       | k 默认 60                                |
+| 精排              | Function(function_type=RERANK, ...)               | 绑定 query，每次新建                     |
+| 建 LangGraph 图   | StateGraph(State) → add_node/add_edge → compile() | state 必须继承 TypedDict                 |
+| 列表累加字段      | Annotated[list[str], operator.add]                | 默认 reducer 是覆盖                      |
+| 条件分支          | add_conditional_edges + Literal                   | 不写 Literal 分支消失                    |
+| 节点内路由        | Command(update=, goto=)                           | 泛型 Command[Literal[...]]               |
+| 图加记忆          | builder.compile(checkpointer=...)                 | 唯一注入点                               |
+| 给模型绑工具      | model.bind_tools(tools)                           | 配 ToolNode + tools_condition            |
+| 子图当节点        | add_node("x", sub_graph)                          | 共享 checkpointer 与同名字段             |
 
 ## 07 · 高频踩坑清单
 
@@ -1963,6 +1969,7 @@ def weather_node(state: IntentState):
 1. **最后再考虑多智能体**：先用 sub agents 模式拆两个角色（检索员 + 审核员），跑通再接第三个。别一上来就搭五个 Agent。
 
 > **使用这份笔记时请注意**
+>
 > - 课程录制于 2025–2026 年，**模型名与版本变化极快**（如 DeepSeek 从 chat/reasoner 换成 flash/pro、LangChain 已到 1.4）。API 形状可参考，具体名字请查官方文档。
 > - 字幕为 ASR 自动转写，个别专有名词已按上下文校正（如"long chain"→LangChain、"欧拉玛"→Ollama），但**不排除仍有听错**。涉及具体参数值时以官方文档为准。
 > - 课程中出现的第三方服务（Tavily、MinerU、百炼、Milvus）免费额度与计费规则会变，动手前先确认当前政策。
