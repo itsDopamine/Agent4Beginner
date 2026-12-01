@@ -75,6 +75,33 @@ agent = create_agent(
     checkpointer=checkpointer,
 )
 
+# 流式对话
+async def search_recipes(prompt: str, img_url: str, thread_id: str):
+    """调用agent搜索食谱"""
+    logger.info(f"[用户]: {prompt}, image: {img_url}, thread_id: {thread_id}")
+    try:
+        # 判断是否有图片，封装不同格式的消息
+        if not img_url or img_url.strip() == "":
+            message = HumanMessage(content=prompt)
+        else:
+            message = HumanMessage(content=[
+                {"type": "image", "url": img_url},
+                {"type": "text", "text": prompt}
+            ])
+
+        # 流式调用Agent
+        for chunk, metadata in agent.stream(
+            {"messages": [message]},
+            {"configurable": {"thread_id": thread_id}},
+            stream_mode="messages"
+        ):
+            if isinstance(chunk, AIMessage) and chunk.content:
+                yield chunk.content
+
+    except Exception as e:
+        logger.error(f"\n[错误]: {str(e)}")
+        yield "信息检索失败，试试看手动输入食物列表？"
+
 # 查询会话历史
 def get_messages(thread_id: str) -> list[dict[str, str]]:
     """获取会话历史"""
