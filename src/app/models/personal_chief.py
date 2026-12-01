@@ -6,6 +6,11 @@ from langchain.agents import create_agent
 from langchain_core.tools import tool
 from langchain.messages import HumanMessage, AIMessage
 
+import sqlite3
+from langgraph.checkpoint.sqlite import SqliteSaver
+from app.common.config import DB_PATH
+
+
 # 1. 加载环境变量
 load_dotenv()
 
@@ -57,18 +62,30 @@ system_prompt = """
 请严格按照流程，优先调用 web_search 工具搜索食谱，搜索不到的情况下才能自己发挥。
 """
 
+# 5. 记忆管理
+connection = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+checkpointer = SqliteSaver(connection) # 创建一个SqliteSaver对象
+checkpointer.setup() # 初始化数据库
 
 agent = create_agent(
     model,
     tools=[web_search],
     system_prompt=system_prompt,
+    checkpointer=checkpointer,
 )
 
 
-input = input("请输入你的问题：")
-response = agent.invoke({
-    "messages": HumanMessage(content=input),
-})
+# 准备多模态消息，图片是网络上的冰箱食物图片
+multimodal_message = HumanMessage(
+    content=[
+        {"type": "image",
+         "url": "https://img.freepik.com/free-photo/arrangement-different-foods-organized-fridge_23-2149099882.jpg"},
+        {"type": "text", "text": "帮我看看这些食材能做些什么？"}
+    ])
+
+config = {"configurable": {"thread_id": "6"}}
+
+response = agent.invoke({"messages": [multimodal_message]}, config)
 
 for message in response["messages"]:
     message.pretty_print()
