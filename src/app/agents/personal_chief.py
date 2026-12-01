@@ -75,24 +75,23 @@ agent = create_agent(
 )
 
 
-# 准备多模态消息，图片是网络上的冰箱食物图片
-multimodal_message = HumanMessage(
-    content=[
-        {"type": "image",
-         "url": "https://img.freepik.com/free-photo/arrangement-different-foods-organized-fridge_23-2149099882.jpg"},
-        {"type": "text", "text": "帮我看看这些食材能做些什么？"}
-    ])
-
-config = {"configurable": {"thread_id": "6"}}
-
-response = agent.invoke({"messages": [multimodal_message]}, config)
-
-for message in response["messages"]:
-    message.pretty_print()
-
-
 def main():
-    input = input("请输入你的问题：")
-    print(agent.run(input))
+    # input = input("请输入你的问题：")
+    # 准备多模态消息，图片是网络上的冰箱食物图片
+    multimodal_message = HumanMessage(
+        content=[
+            {"type": "image",
+            "url": "https://img.freepik.com/free-photo/arrangement-different-foods-organized-fridge_23-2149099882.jpg"},
+            {"type": "text", "text": "帮我看看这些食材能做些什么？"}
+        ])
+
+    config = {"configurable": {"thread_id": "6"}}
+
+    response = agent.invoke({"messages": [multimodal_message]}, config)
+
+    for message in response["messages"]:
+        message.pretty_print()
     pass
 
+if __name__ == "__main__":
+    main()
