@@ -9,6 +9,7 @@ from langchain.messages import HumanMessage, AIMessage
 import sqlite3
 from langgraph.checkpoint.sqlite import SqliteSaver
 from app.common.config import DB_PATH
+from app.common.logger import logger
 
 
 # 1. 加载环境变量
@@ -74,6 +75,46 @@ agent = create_agent(
     checkpointer=checkpointer,
 )
 
+# 查询会话历史
+def get_messages(thread_id: str) -> list[dict[str, str]]:
+    """获取会话历史"""
+    logger.info(f"获取历史消息，thread_id: {thread_id}")
+
+    # 根据 thread_id 查询 checkpoint
+    checkpoint = checkpointer.get({"configurable": {"thread_id": thread_id}})
+    # print(checkpoint)
+
+    # 如果不存在，返回空列表
+    if not checkpoint:
+        return []
+
+    # 安全获取 messages
+    channel_values = checkpoint.get("channel_values")
+    if not channel_values:
+        return []
+
+    messages = channel_values.get("messages", [])
+    if not messages:
+        return []
+    
+    result = []
+    for msg in messages:
+        if not msg.content:
+            continue
+
+        if isinstance(msg, HumanMessage):
+            result.append({"role": "user", "content": msg.content})
+        elif isinstance(msg, AIMessage):
+            result.append({"role": "assistant", "content": msg.content})
+
+    # print("result", result)
+    return result
+
+# 清空会话
+def clear_messages(thread_id: str):
+    """清空会话"""
+    logger.info(f"清空历史消息，thread_id: {thread_id}")
+    checkpointer.delete_thread(thread_id)
 
 def main():
     # input = input("请输入你的问题：")

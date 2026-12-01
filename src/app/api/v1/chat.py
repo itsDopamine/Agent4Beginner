@@ -1,5 +1,6 @@
 from fastapi import APIRouter
 from app.models.schemas import ChatRequest
+from app.agents.personal_chief import get_messages
 
 router = APIRouter()
 
@@ -13,7 +14,9 @@ async def chat_endpoint(request: ChatRequest):
 @router.get("/chat/messages")
 async def get_chat_messages(thread_id: str):
     """获取历史消息"""
-    pass
+    messages = get_messages(thread_id)
+    print(len(messages))
+    return {"messages": messages}
 
 
 @router.delete("/chat/messages")
