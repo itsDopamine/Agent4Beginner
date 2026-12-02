@@ -7,3 +7,15 @@ class ChatRequest(BaseModel):
     message: str
     image_url: Optional[str] = None
     thread_id: str
+
+
+class ModelOption(BaseModel):
+    """前端可选模型项。"""
+
+    model: str
+    type: str
+    remaining: float
+    total: float
+    remaining_percent: Optional[float] = None
+    usage_percent: Optional[float] = None
+    expires_at: Optional[int] = None

@@ -5,6 +5,7 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1 import chat
+from app.api.v1 import models
 from app.api.v1 import oss
 from app.common.logger import setup_logging
 
@@ -29,6 +30,7 @@ app.add_middleware(
 
 # 2.挂载路由
 app.include_router(chat.router, prefix="/api/v1", tags=["对话"])
+app.include_router(models.router, prefix="/api/v1", tags=["模型列表"])
 app.include_router(oss.router, prefix="/api/v1", tags=["申请上传签名url"])
 
 # 3.挂载前端资源
