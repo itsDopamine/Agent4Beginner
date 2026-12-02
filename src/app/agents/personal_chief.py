@@ -15,16 +15,8 @@ from app.common.logger import logger
 # 1. 加载环境变量
 load_dotenv()
 
-# 2. 初始化模型
-model = init_chat_model(
-    model=os.getenv("QWEN_OMNI_MODEL"),  # 模型名称，这里选择qwen3.5-plus，这是一个多模态模型，支持图片、文本、音频、视频
-    model_provider="openai",
-    base_url=os.getenv("DASHSCOPE_BASE_URL"),
-    api_key=os.getenv("DASHSCOPE_API_KEY")
-)
-
-# print(model)
-# print(type(model))
+# 2. 模型配置：默认模型来自 env，具体请求可通过 model 参数覆盖
+DEFAULT_MODEL = os.getenv("QWEN_OMNI_MODEL")
 
 # 3. 初始化工具
 @tool("web_search", description="智能搜索任何你想搜索的东西。")
@@ -68,18 +60,39 @@ connection = sqlite3.connect(str(DB_PATH), check_same_thread=False)
 checkpointer = SqliteSaver(connection) # 创建一个SqliteSaver对象
 checkpointer.setup() # 初始化数据库
 
-agent = create_agent(
-    model,
-    tools=[web_search],
-    system_prompt=system_prompt,
-    checkpointer=checkpointer,
-)
+# 按模型缓存 agent，避免每个请求重复创建；checkpointer 共用同一份会话存储
+_agents: dict[str, object] = {}
+
+
+def get_agent(model: str | None = None):
+    """按模型名获取 agent，未指定时使用默认模型。"""
+    name = (model or "").strip() or DEFAULT_MODEL
+    if name not in _agents:
+        chat_model = init_chat_model(
+            model=name,
+            model_provider="openai",
+            base_url=os.getenv("DASHSCOPE_BASE_URL"),
+            api_key=os.getenv("DASHSCOPE_API_KEY"),
+        )
+        _agents[name] = create_agent(
+            chat_model,
+            tools=[web_search],
+            system_prompt=system_prompt,
+            checkpointer=checkpointer,
+        )
+    return _agents[name]
+
+
+agent = get_agent()
 
 # 流式对话
-async def search_recipes(prompt: str, img_url: str, thread_id: str):
-    """调用agent搜索食谱"""
-    logger.info(f"[用户]: {prompt}, image: {img_url}, thread_id: {thread_id}")
+async def search_recipes(
+    prompt: str, img_url: str, thread_id: str, model: str | None = None
+):
+    """调用agent搜索食谱，可通过 model 切换本次对话使用的模型。"""
+    logger.info(f"[用户]: {prompt}, image: {img_url}, thread_id: {thread_id}, model: {model}")
     try:
+        current_agent = get_agent(model)
         # 判断是否有图片，封装不同格式的消息
         if not img_url or img_url.strip() == "":
             message = HumanMessage(content=prompt)
@@ -90,7 +103,7 @@ async def search_recipes(prompt: str, img_url: str, thread_id: str):
             ])
 
         # 流式调用Agent
-        for chunk, metadata in agent.stream(
+        for chunk, metadata in current_agent.stream(
             {"messages": [message]},
             {"configurable": {"thread_id": thread_id}},
             stream_mode="messages"

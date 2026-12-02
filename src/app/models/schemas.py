@@ -7,6 +7,7 @@ class ChatRequest(BaseModel):
     message: str
     image_url: Optional[str] = None
     thread_id: str
+    model: Optional[str] = None  # 不传则使用服务端默认模型
 
 
 class ModelOption(BaseModel):

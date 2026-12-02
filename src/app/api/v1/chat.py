@@ -10,7 +10,9 @@ router = APIRouter()
 async def chat_endpoint(request: ChatRequest):
     """流式对话"""
     return StreamingResponse(
-        search_recipes(request.message, request.image_url, request.thread_id),
+        search_recipes(
+            request.message, request.image_url, request.thread_id, request.model
+        ),
         media_type="text/event-stream"
     )
 
