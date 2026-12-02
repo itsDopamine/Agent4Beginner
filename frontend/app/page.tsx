@@ -4,7 +4,7 @@ import {useState, useEffect, useRef} from "react";
 import {Message} from "@/types/chat";
 import {ChatMessage} from "@/components/ChatMessage";
 import {ChatInput} from "@/components/ChatInput";
-import {uploadImageToOss, streamChat, getChatHistory, clearChatHistory} from "@/lib/api";
+import {uploadImage, streamChat, getChatHistory, clearChatHistory} from "@/lib/api";
 import {generateUUID} from "@/lib/utils";
 import {Camera, ChefHat, Plus} from "lucide-react";
 
@@ -110,15 +110,15 @@ export default function Home() {
 
         let imageUrl: string | undefined;
 
-        // 如果有图片，先上传到 OSS
+        // 如果有图片，先上传
         if (file) {
             try {
-                imageUrl = await uploadImageToOss(file);
+                imageUrl = await uploadImage(file);
             } catch (error) {
                 console.error("图片上传失败:", error);
                 addMessage({
                     role: "assistant",
-                    content: "图片上传失败，请稍后重试。",
+                    content: error instanceof Error ? error.message : "图片上传失败，请稍后重试。",
                 });
                 return;
             }
