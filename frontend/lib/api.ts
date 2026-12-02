@@ -5,48 +5,31 @@ import type {ModelOption} from "@/types/chat";
 
 const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8001";
 
+const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
+
 /**
- * 获取 OSS 预签名上传 URL
+ * 上传图片：由后端中转并统一校验体积、类型与频率
  */
-export async function getOssPresignUrl(filename: string): Promise<{ uploadUrl: string; accessUrl: string; contentType: string }> {
-    const response = await fetch(`${API_BASE}/api/v1/oss/presign?filename=${filename}`);
-    if (!response.ok) {
-        throw new Error("获取上传 URL 失败");
+export async function uploadImage(file: File): Promise<string> {
+    if (file.size > MAX_IMAGE_BYTES) {
+        throw new Error("图片不能超过 5MB");
     }
-    const data = await response.json();
-    return {
-        uploadUrl: data.uploadUrl.trim().replace(/^["']|["']$/g, ''),
-        accessUrl: data.accessUrl.trim().replace(/^["']|["']$/g, ''),
-        contentType: data.contentType
-    };
-}
 
-/**
- * 上传图片到 OSS
- */
-export async function uploadImageToOss(file: File): Promise<string> {
-    // 生成文件名
-    const ext = file.name.split(".").pop() || "jpg";
-    const filename = `${Date.now()}.${ext}`;
-
-    // 获取预签名 URL
-    const { uploadUrl, accessUrl, contentType } = await getOssPresignUrl(filename);
-
-    // 上传图片
-    const response = await fetch(uploadUrl, {
-        method: "PUT",
+    const response = await fetch(`${API_BASE}/api/v1/images`, {
+        method: "POST",
         body: file,
         headers: {
-            "Content-Type": contentType,
+            "Content-Type": file.type || "application/octet-stream",
         },
     });
 
     if (!response.ok) {
-        throw new Error(`图片上传失败: ${response.status}`);
+        const data = await response.json().catch(() => null);
+        throw new Error(data?.detail ?? `图片上传失败: ${response.status}`);
     }
 
-    // 返回可访问的图片路径
-    return accessUrl;
+    const data = await response.json();
+    return data.url;
 }
 
 /**
