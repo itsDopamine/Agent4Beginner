@@ -29,3 +29,10 @@ idoc/tmp/
 # 环境临时文件
 .env
 .env.local
+
+# 本地数据
+db
+
+# uv 虚拟环境
+.venv/
+*.egg-info/

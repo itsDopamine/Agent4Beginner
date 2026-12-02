@@ -1,0 +1,28 @@
+[project]
+name = "agent0"
+version = "0.1.0"
+description = "AI 应用开发学习仓库"
+readme = "README.md"
+requires-python = ">=3.12,<3.13"
+dependencies = [
+    "alibabacloud-oss-v2",
+    "fastapi",
+    "httpx",
+    "ipykernel",
+    "langchain",
+    "langchain-openai",
+    "langgraph",
+    "langgraph-checkpoint-sqlite",
+    "notebook",
+    "openai",
+    "python-dotenv",
+    "uvicorn",
+]
+
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+include = ["app*"]
