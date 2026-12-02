@@ -67,9 +67,9 @@ def _detect_image(data: bytes) -> tuple[str, str] | None:
 
 
 def _client_ip(request: Request) -> str:
-    forwarded = request.headers.get("x-forwarded-for")
-    if forwarded:
-        return forwarded.split(",")[0].strip()
+    """取客户端 IP。uvicorn 默认只信任 127.0.0.1 转发来的 X-Forwarded-For，
+    反向代理部署时用 --forwarded-allow-ips 指定代理地址即可，这里不再自行解析请求头。
+    """
     return request.client.host if request.client else "unknown"
 
 
