@@ -6,12 +6,24 @@
 - 配套视频：[黑马程序员 2026 最新版 LangChain + LangGraph 开发实战](https://www.bilibili.com/video/BV178w1z7EHQ)（共 87 集，约 32 小时）
 - 课程内容：基于 Python 的 LangChain / LangGraph / LangSmith 技术栈，覆盖 RAG 与 Agent 开发。
 
+仓库同时包含一个可运行的「AI 私人厨师」应用：上传食材照片或文字描述，返回可执行的菜谱；前端构建产物由后端直接托管。
+
+## 技术栈
+
+| 层 | 技术 |
+| --- | --- |
+| 后端 | Python 3.12 · uv · FastAPI · LangChain / LangGraph · SQLite（SqliteSaver） |
+| 前端 | Next.js 16（静态导出）· React 19 · TypeScript · Tailwind CSS 4 |
+| 外部服务 | 阿里百炼（OpenAI 兼容）· OSS 直传 · UAPI 聚合搜索 |
+
 ## 仓库结构
 
 ```text
 .
 ├── README.md                       # 本文件：总览与启动方式
+├── AGENTS.md                       # 编码 Agent 的迭代指南（人类也可读）
 ├── backend/                        # Python 后端（FastAPI + LangChain）
+│   ├── README.md                   # 后端说明
 │   ├── src/
 │   │   ├── app/                    # FastAPI 应用（agents / api / common / models）
 │   │   ├── bailian/                # 百炼额度查询与模型选择 SDK
@@ -21,13 +33,14 @@
 │   └── test.py
 ├── frontend/                       # Next.js 前端（静态导出）
 │   ├── app/ components/ lib/ types/
-│   ├── out/                        # npm run build 产物，由 FastAPI 直接托管
+│   ├── .env.local.example          # 接口地址示例（复制为 .env.local）
+│   ├── out/                        # 生成：npm run build 产物，由 FastAPI 托管
 │   └── package.json  next.config.ts
 ├── docs/                           # 完整课程笔记（Markdown / HTML）
 └── idoc/                           # 专题笔记与临时文件
 ```
 
-密钥与模型名放在 `backend/.env`（已忽略，不会提交）；前端接口地址放在 `frontend/.env.local`（参考 `.env.local.example`）。
+密钥与模型名放在 `backend/.env`（已忽略，不会提交）；前端接口地址放在 `frontend/.env.local`（参考 `.env.local.example`）。运行时数据在 `backend/src/app/db/personal_chief.db`，删除该文件即重置本地会话。
 
 ## 学习路线
 
@@ -47,7 +60,7 @@
 
 ## 快速开始
 
-前提：安装 [uv](https://docs.astral.sh/uv/) 和 Python 3.12。
+前提：安装 Python 3.12、[uv](https://docs.astral.sh/uv/)；运行前端还需要 Node.js 20.9+ 与 npm。
 
 ```bash
 cd backend
@@ -113,6 +126,20 @@ cd ../backend && uv run uvicorn app.main:app --port 8001
 
 打开 <http://127.0.0.1:8001>。`backend/src/app/main.py` 直接托管 `frontend/out`（可用 `STATIC_DIR` 环境变量覆盖），不需要复制；此模式下前端改动需重新 build。
 
+### 接口一览
+
+启动后端后可在 <http://127.0.0.1:8001/docs> 查看交互文档：
+
+| 方法 | 路径 | 说明 |
+| --- | --- | --- |
+| GET | `/api/v1/models` | 可选模型与百炼剩余额度（实时查询，约 4~5 秒） |
+| POST | `/api/v1/chat/stream` | 流式对话，返回纯文本分片 |
+| GET | `/api/v1/chat/messages?thread_id=` | 读取会话历史 |
+| DELETE | `/api/v1/chat/messages?thread_id=` | 清空会话 |
+| GET | `/api/v1/oss/presign?filename=` | 获取 OSS 直传签名 |
+
+当前只有单会话：`thread_id` 保存在浏览器 localStorage，「新的一餐」会清空当前会话历史。
+
 ### 前端接口地址
 
 默认 `http://localhost:8001`。需要修改时复制 `frontend/.env.local.example` 为 `.env.local`：
@@ -138,9 +165,24 @@ NEXT_PUBLIC_API_BASE=http://localhost:8001
 - **LangGraph 的 state 默认更新语义是覆盖**；列表累加、字典合并、并行写同一字段时必须自定义 reducer，路由函数要标 `Literal`。
 - **1.x 之后 LangChain 已放弃「链」的设计**：判断课程新旧，看它还在不在讲 chain。
 
+## 常见问题
+
+- **curl 访问本地返回 502 / upstream connect failed**：终端设置了 `HTTP_PROXY`，请求被代理拦截。用 `curl --noproxy '*' ...`，或把 `127.0.0.1,localhost` 加入 `NO_PROXY`。
+- **模型列表一直「加载中」**：`/api/v1/models` 会实时查百炼额度，通常 4~5 秒；网络受限时模型选择器会为空，但不影响其他页面渲染。
+- **8001 打不开页面**：先执行 `cd frontend && npm run build`，确认 `frontend/out` 存在；单端口模式下改前端必须重新构建。
+- **不要用 `npm start`**：`output: "export"` 下 Next.js 会直接报错，请用 FastAPI 托管，或任意静态文件服务器。
+- **npm ci 失败**：多为网络或镜像问题，配置 npm 镜像后重试；不要把 `node_modules` 提交进仓库。
+- **根目录的 `.venv`**：是目录迁移前遗留，实际依赖在 `backend/.venv`，不要使用或提交。
+
+## 开发约定
+
+改动前先读 [`AGENTS.md`](AGENTS.md)：里面记录了目录职责、改动顺序、验证命令和已知限制。
+
+分支按目录分工：后端开发在 `dev-back`，前端开发在 `dev-front`，`master` 负责集成与根目录文档；同步、合并与跨端功能的顺序见 `AGENTS.md` 的「分支策略」。提交信息使用 `<type>: <中文描述>`（`feat / fix / refactor / build / docs / chore`）。
+
 ## 注意事项
 
-- 课程录制于 2025–2026 年，模型名与版本变化很快（如 DeepSeek 从 `chat/reasoner` 换成 `flash/pro`，LangChain 已更新到 1.4）。API 形状可参考，具体名称以官方文档为准。
+- 课程录制于 2025–2026 年，模型名与版本变化很快（如 DeepSeek 从 `chat/reasoner` 换成 `flash/pro`，LangChain 已到 1.5.x）。API 形状可参考，具体名称以官方文档为准。
 - 笔记源自 ASR 字幕自动转写，专有名词已按上下文校正，但不排除仍有听错；涉及具体参数值请以官方文档为准。
 - 第三方服务（Tavily、MinerU、百炼、Milvus）的免费额度与计费规则会变，动手前先确认当前政策。
 - `base_url` 只填域名，不带 `/chat/completions`；密钥不要硬编码，务必通过 `.env` 加载。
