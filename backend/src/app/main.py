@@ -5,8 +5,8 @@ from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
 from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1 import chat
+from app.api.v1 import images
 from app.api.v1 import models
-from app.api.v1 import oss
 from app.common.logger import setup_logging
 
 # 初始化日志配置
@@ -31,7 +31,7 @@ app.add_middleware(
 # 2.挂载路由
 app.include_router(chat.router, prefix="/api/v1", tags=["对话"])
 app.include_router(models.router, prefix="/api/v1", tags=["模型列表"])
-app.include_router(oss.router, prefix="/api/v1", tags=["申请上传签名url"])
+app.include_router(images.router, prefix="/api/v1", tags=["图片上传"])
 
 # 3.挂载前端资源
 # 优先级：STATIC_DIR 环境变量 > 仓库根 frontend/out（Next 构建产物）> 旧的内置 static
