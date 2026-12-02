@@ -12,6 +12,7 @@ export default function Home() {
     const [messages, setMessages] = useState<Message[]>([]);
     const [processing, setProcessing] = useState(false);
     const [threadId, setThreadId] = useState<string>("");
+    const [selectedModel, setSelectedModel] = useState<string>("");
     const messagesEndRef = useRef<HTMLDivElement>(null);
     const messageIdCounter = useRef(0);
 
@@ -176,7 +177,8 @@ export default function Home() {
                         )
                     );
                 },
-                threadId
+                threadId,
+                selectedModel
             );
         } finally {
             setProcessing(false);
@@ -245,7 +247,12 @@ export default function Home() {
 
             <div className="composer-dock">
                 <div className="composer-inner">
-                    <ChatInput onSend={handleSend} disabled={processing}/>
+                    <ChatInput
+                        onSend={handleSend}
+                        disabled={processing}
+                        selectedModel={selectedModel}
+                        onModelChange={setSelectedModel}
+                    />
                 </div>
             </div>
         </div>

@@ -1,6 +1,8 @@
 /**
  * API 调用封装
  */
+import type {ModelOption} from "@/types/chat";
+
 const API_BASE = "http://localhost:8001";
 
 /**
@@ -48,6 +50,17 @@ export async function uploadImageToOss(file: File): Promise<string> {
 }
 
 /**
+ * 获取可用模型列表
+ */
+export async function getModels(): Promise<ModelOption[]> {
+    const response = await fetch(`${API_BASE}/api/v1/models`);
+    if (!response.ok) {
+        throw new Error("获取模型列表失败");
+    }
+    return response.json();
+}
+
+/**
  * 流式聊天
  */
 export async function streamChat(
@@ -56,7 +69,8 @@ export async function streamChat(
     image_url?: string,
     onError?: (error: Error) => void,
     onComplete?: () => void,
-    threadId?: string
+    threadId?: string,
+    model?: string
 ): Promise<void> {
     try {
         const url = new URL(`${API_BASE}/api/v1/chat/stream`);
@@ -67,6 +81,7 @@ export async function streamChat(
                 message,
                 image_url: image_url,
                 thread_id: threadId,
+                ...(model ? {model} : {}),
             }),
             headers: {
                 "Content-Type": "application/json",

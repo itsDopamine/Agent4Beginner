@@ -4,13 +4,16 @@
  */
 import {useState, useEffect, useRef, KeyboardEvent} from "react";
 import {ArrowUp, Image as ImageIcon, X} from "lucide-react";
+import {ModelSelector} from "@/components/ModelSelector";
 
 interface ChatInputProps {
     onSend: (text: string, file?: File) => void;
     disabled?: boolean;
+    selectedModel: string;
+    onModelChange: (model: string) => void;
 }
 
-export function ChatInput({onSend, disabled}: ChatInputProps) {
+export function ChatInput({onSend, disabled, selectedModel, onModelChange}: ChatInputProps) {
     const [text, setText] = useState("");
     const [file, setFile] = useState<File | undefined>();
     const [previewUrl, setPreviewUrl] = useState<string>();
@@ -76,6 +79,11 @@ export function ChatInput({onSend, disabled}: ChatInputProps) {
             )}
 
             <div className="composer-row">
+                <ModelSelector
+                    value={selectedModel}
+                    onChange={onModelChange}
+                    disabled={disabled}
+                />
                 <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}

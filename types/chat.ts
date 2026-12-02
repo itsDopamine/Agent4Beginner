@@ -30,3 +30,14 @@ export interface Recipe {
   seasonings?: string[];
   cooking_time?: string;
 }
+
+// 后端 /api/v1/models 返回的可选模型项
+export interface ModelOption {
+  model: string;
+  type: string;
+  remaining: number;
+  total: number;
+  remaining_percent: number | null;
+  usage_percent: number | null;
+  expires_at: number | null;
+}
