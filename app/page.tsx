@@ -6,7 +6,7 @@ import {ChatMessage} from "@/components/ChatMessage";
 import {ChatInput} from "@/components/ChatInput";
 import {uploadImageToOss, streamChat, getChatHistory, clearChatHistory} from "@/lib/api";
 import {generateUUID} from "@/lib/utils";
-import {UtensilsCrossed, ChefHat, Plus} from "lucide-react";
+import {Camera, ChefHat, Plus} from "lucide-react";
 
 export default function Home() {
     const [messages, setMessages] = useState<Message[]>([]);
@@ -184,65 +184,67 @@ export default function Home() {
     };
 
     return (
-        <div className="min-h-screen relative">
-            {/* 背景 */}
-            <div className="fixed inset-0 bg-gradient-to-br from-amber-50 via-orange-50 to-red-50"/>
-            <div className="fixed inset-0 opacity-30">
-                <div className="absolute top-20 left-10 w-72 h-72 bg-orange-200 rounded-full mix-blend-multiply filter blur-xl animate-pulse"/>
-                <div className="absolute top-40 right-10 w-96 h-96 bg-amber-200 rounded-full mix-blend-multiply filter blur-xl animate-pulse" style={{animationDelay: '1s'}}/>
-                <div className="absolute bottom-20 left-1/3 w-80 h-80 bg-red-100 rounded-full mix-blend-multiply filter blur-xl animate-pulse" style={{animationDelay: '2s'}}/>
-            </div>
-
-            {/* 固定顶部标题栏 */}
-            <header className="fixed top-0 left-0 right-0 z-50 p-4">
-                <div className="max-w-4xl mx-auto bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg border border-white/50 px-6 py-4 flex items-center justify-between">
+        <div className="min-h-screen text-ink">
+            <header className="site-header">
+                <div className="header-inner">
                     <div className="flex items-center gap-3">
-                        <div className="p-2 bg-gradient-to-br from-orange-500 to-red-500 rounded-xl">
-                            <ChefHat className="text-white" size={24}/>
+                        <div className="brand-mark">
+                            <ChefHat size={20} strokeWidth={1.8}/>
                         </div>
                         <div>
-                            <h1 className="text-xl font-bold bg-gradient-to-r from-orange-600 to-red-600 bg-clip-text text-transparent">AI 私人厨师</h1>
-                            <p className="text-sm text-gray-500">上传食材图片，获取个性化食谱推荐</p>
+                            <p className="eyebrow">Kitchen Note</p>
+                            <h1 className="display-title">AI 私人厨师</h1>
                         </div>
                     </div>
-                    <button
-                        onClick={handleNewChat}
-                        className="flex items-center gap-2 px-4 py-2 bg-orange-500 hover:bg-orange-600 text-white rounded-xl transition-colors"
-                    >
-                        <Plus size={18}/>
-                        <span>新建会话</span>
+                    <button type="button" onClick={handleNewChat} className="ghost-button">
+                        <Plus size={15}/>
+                        <span>新的一餐</span>
                     </button>
                 </div>
             </header>
 
-            {/* 主内容区域 */}
-            <div className="relative flex flex-col min-h-screen max-w-4xl mx-auto px-4 pt-24 pb-24">
-                {/* 聊天区域 */}
-                <div className="flex-1 bg-white/60 backdrop-blur-sm rounded-2xl shadow-lg border border-white/50 overflow-hidden flex flex-col">
-                    <div className="flex-1 overflow-y-auto p-4">
-                        {messages.length === 0 ? (
-                            <div className="h-full flex flex-col items-center justify-center text-gray-400 mt-3">
-                                <div className="p-4 bg-white/80 rounded-full mb-4">
-                                    <UtensilsCrossed size={48} className="text-orange-400"/>
-                                </div>
-                                <p className="text-lg font-medium text-gray-600">上传食材图片开始吧</p>
-                                <p className="text-sm mt-2 text-gray-400">我会帮您识别食材并推荐食谱</p>
+            <main className="mx-auto flex min-h-screen max-w-3xl flex-col px-5 pt-24 pb-44">
+                {messages.length === 0 ? (
+                    <section className="empty-state">
+                        <div className="note-card" aria-hidden="true">
+                            <Camera size={26} strokeWidth={1.5}/>
+                            <span>食材照片</span>
+                        </div>
+                        <p className="eyebrow">今天吃什么</p>
+                        <h2 className="hero-title">拍张照片，<br/>冰箱替你说话。</h2>
+                        <p className="hero-copy">
+                            上传食材照片，或直接说说手边有什么。我会给你一份今晚就能开做的家常菜谱。
+                        </p>
+                        <div className="step-list">
+                            <div className="step-item">
+                                <span className="step-number">01</span>
+                                <p>拍下食材</p>
                             </div>
-                        ) : (
-                            <div className="space-y-4">
-                                {messages.map((message) => (
-                                    <ChatMessage key={message.id} message={message}/>
-                                ))}
-                                <div ref={messagesEndRef}/>
+                            <div className="step-item">
+                                <span className="step-number">02</span>
+                                <p>说说口味</p>
                             </div>
-                        )}
-                    </div>
-                </div>
-            </div>
+                            <div className="step-item">
+                                <span className="step-number">03</span>
+                                <p>开火做饭</p>
+                            </div>
+                        </div>
+                    </section>
+                ) : (
+                    <section className="message-list">
+                        <div className="conversation-label">
+                            <span>这一餐</span>
+                        </div>
+                        {messages.map((message) => (
+                            <ChatMessage key={message.id} message={message}/>
+                        ))}
+                        <div ref={messagesEndRef}/>
+                    </section>
+                )}
+            </main>
 
-            {/* 固定底部输入区域 */}
-            <div className="fixed bottom-0 left-0 right-0 z-50 p-4">
-                <div className="max-w-4xl mx-auto bg-white/80 backdrop-blur-sm rounded-2xl shadow-lg border border-white/50">
+            <div className="composer-dock">
+                <div className="composer-inner">
                     <ChatInput onSend={handleSend} disabled={processing}/>
                 </div>
             </div>

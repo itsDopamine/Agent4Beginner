@@ -1,8 +1,9 @@
+/* eslint-disable @next/next/no-img-element -- 本地 blob 预览图无需走 next/image 优化 */
 /**
  * 聊天输入组件
  */
-import {useState, useRef, KeyboardEvent} from "react";
-import {Image, Send, X} from "lucide-react";
+import {useState, useEffect, useRef, KeyboardEvent} from "react";
+import {ArrowUp, Image as ImageIcon, X} from "lucide-react";
 
 interface ChatInputProps {
     onSend: (text: string, file?: File) => void;
@@ -12,13 +13,23 @@ interface ChatInputProps {
 export function ChatInput({onSend, disabled}: ChatInputProps) {
     const [text, setText] = useState("");
     const [file, setFile] = useState<File | undefined>();
+    const [previewUrl, setPreviewUrl] = useState<string>();
     const fileInputRef = useRef<HTMLInputElement>(null);
+
+    useEffect(() => {
+        return () => {
+            if (previewUrl) {
+                URL.revokeObjectURL(previewUrl);
+            }
+        };
+    }, [previewUrl]);
 
     const handleSend = () => {
         if (text.trim() || file) {
             onSend(text.trim(), file);
             setText("");
             setFile(undefined);
+            setPreviewUrl(undefined);
             if (fileInputRef.current) {
                 fileInputRef.current.value = "";
             }
@@ -36,35 +47,44 @@ export function ChatInput({onSend, disabled}: ChatInputProps) {
         const selectedFile = e.target.files?.[0];
         if (selectedFile && selectedFile.type.startsWith("image/")) {
             setFile(selectedFile);
+            setPreviewUrl(URL.createObjectURL(selectedFile));
+        }
+    };
+
+    const handleRemoveFile = () => {
+        setFile(undefined);
+        setPreviewUrl(undefined);
+        if (fileInputRef.current) {
+            fileInputRef.current.value = "";
         }
     };
 
     return (
-        <div className="border-t border-gray-200/50 bg-white/80 p-4">
-            {file && (
-                <div className="mb-3 flex items-center gap-2">
-                    <div className="relative">
-                        <img
-                            src={URL.createObjectURL(file)}
-                            alt="预览"
-                            className="max-w-24 max-h-24 rounded-lg object-cover"
-                        />
-                        <button
-                            onClick={() => setFile(undefined)}
-                            className="absolute -top-2 -right-2 p-1 bg-red-500 text-white rounded-full hover:bg-red-600"
-                        >
-                            <X size={12}/>
-                        </button>
-                    </div>
+        <div>
+            {file && previewUrl && (
+                <div className="preview-thumb">
+                    <img src={previewUrl} alt="待上传的食材照片"/>
+                    <button
+                        type="button"
+                        onClick={handleRemoveFile}
+                        className="preview-remove"
+                        aria-label="移除图片"
+                    >
+                        <X size={12}/>
+                    </button>
                 </div>
             )}
-            <div className="flex gap-2 items-center">
+
+            <div className="composer-row">
                 <button
+                    type="button"
                     onClick={() => fileInputRef.current?.click()}
-                    className="p-2.5 text-gray-500 hover:text-orange-500 hover:bg-orange-50 rounded-xl transition-colors"
+                    className="composer-icon"
+                    aria-label="上传食材图片"
+                    title="上传食材图片"
                     disabled={disabled}
                 >
-                    <Image size={20}/>
+                    <ImageIcon size={19} strokeWidth={1.8}/>
                 </button>
                 <input
                     type="file"
@@ -78,19 +98,22 @@ export function ChatInput({onSend, disabled}: ChatInputProps) {
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="描述你有的食材..."
-                    className="flex-1 text-black bg-gray-100/80 border-0 rounded-2xl px-4 py-2.5 resize-none focus:outline-none focus:ring-2 focus:ring-orange-300 focus:bg-white transition-all"
+                    placeholder="说说食材，或拍照…"
+                    className="composer-input"
                     rows={1}
                     disabled={disabled}
                 />
                 <button
+                    type="button"
                     onClick={handleSend}
                     disabled={disabled || (!text.trim() && !file)}
-                    className="p-2.5 bg-gradient-to-r from-orange-500 to-red-500 text-white rounded-xl hover:from-orange-600 hover:to-red-600 disabled:from-gray-300 disabled:to-gray-300 disabled:cursor-not-allowed transition-all shadow-md hover:shadow-lg"
+                    className="send-button"
+                    aria-label="发送"
                 >
-                    <Send size={20}/>
+                    <ArrowUp size={19} strokeWidth={2}/>
                 </button>
             </div>
+            <p className="composer-hint">Enter 发送 · Shift + Enter 换行</p>
         </div>
     );
 }
