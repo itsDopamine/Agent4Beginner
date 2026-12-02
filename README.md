@@ -84,6 +84,12 @@ DECISION_MODEL=decision-model
 
 # Ollama 本地模型（本地例外，不在百炼列表中）
 OLLAMA_MODEL=mimo-v2.6
+
+# 图片上传（阿里云 OSS，后端中转）
+OSS_ACCESS_KEY_ID=你的AccessKeyId
+OSS_ACCESS_KEY_SECRET=你的AccessKeySecret
+OSS_BUCKET=你的Bucket
+OSS_REGION=cn-shanghai
 ```
 
 打开 `backend/src/00-init.ipynb`，运行单元格即可看到多轮对话示例：先用 OpenAI SDK 构造 `client`，再维护 `messages` 数组把历史对话带回给模型。模型名从 `backend/.env` 的 `QWEN4_MAX_MODEL` 读取，改一处即可全局切换。
@@ -136,7 +142,9 @@ cd ../backend && uv run uvicorn app.main:app --port 8001
 | POST | `/api/v1/chat/stream` | 流式对话，返回纯文本分片 |
 | GET | `/api/v1/chat/messages?thread_id=` | 读取会话历史 |
 | DELETE | `/api/v1/chat/messages?thread_id=` | 清空会话 |
-| GET | `/api/v1/oss/presign?filename=` | 获取 OSS 直传签名 |
+| POST | `/api/v1/images` | 上传图片（请求体为图片字节，后端中转 OSS） |
+
+`POST /api/v1/images` 只接受 jpg / png / gif / webp，单张不超过 5MB，每个 IP 每分钟最多 20 次；返回的对象为公共读，模型和浏览器直接按 `url` 取图。
 
 当前只有单会话：`thread_id` 保存在浏览器 localStorage，「新的一餐」会清空当前会话历史。
 
@@ -172,6 +180,7 @@ NEXT_PUBLIC_API_BASE=http://localhost:8001
 - **8001 打不开页面**：先执行 `cd frontend && npm run build`，确认 `frontend/out` 存在；单端口模式下改前端必须重新构建。
 - **不要用 `npm start`**：`output: "export"` 下 Next.js 会直接报错，请用 FastAPI 托管，或任意静态文件服务器。
 - **npm ci 失败**：多为网络或镜像问题，配置 npm 镜像后重试；不要把 `node_modules` 提交进仓库。
+- **上传图片返回 502**：看后端日志里的 OSS 报错。`OSS_REGION` 与桶所在地域不一致会报 403（must be addressed using the specified endpoint）；桶禁止公共访问时，对象级 `public-read` 也会失败。
 - **根目录的 `.venv`**：是目录迁移前遗留，实际依赖在 `backend/.venv`，不要使用或提交。
 
 ## 开发约定

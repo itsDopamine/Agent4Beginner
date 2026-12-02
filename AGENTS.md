@@ -7,7 +7,7 @@
 - 一个可运行的「AI 私人厨师」全栈应用：上传食材照片或文字描述，返回可执行的菜谱。
 - 前后端同仓：`backend/`（FastAPI + LangChain/LangGraph）、`frontend/`（Next.js 静态导出）。
 - 同时保留课程学习资料：`docs/` 是完整的 LangChain 学习笔记，`backend/src/*.ipynb` 是课程 notebook。
-- 数据流：浏览器（开发 3000 / 演示 8001）→ FastAPI 8001 → 百炼 OpenAI 兼容接口；图片经 OSS 预签名直传。
+- 数据流：浏览器（开发 3000 / 演示 8001）→ FastAPI 8001 → 百炼 OpenAI 兼容接口；图片经 FastAPI 中转上传 OSS（≤5MB，按 IP 限频）。
 
 ## 目录职责
 
@@ -15,7 +15,7 @@
 backend/
 ├── src/app/
 │   ├── main.py          # FastAPI 实例、CORS、路由挂载、前端静态托管
-│   ├── api/v1/          # 路由：chat / models / oss
+│   ├── api/v1/          # 路由：chat / models / images
 │   ├── agents/          # Agent、工具、系统提示词、checkpoint 读写
 │   ├── common/          # config（.env / 路径）、logger
 │   ├── models/schemas.py # Pydantic 请求/响应模型
@@ -119,6 +119,7 @@ frontend/
 - 没有会话列表、重命名、删除、搜索；历史消息没有真实时间戳（前端按加载顺序伪造）。
 - 没有自动化测试与 CI；验证依赖上面的构建 + curl + 浏览器清单。
 - 没有鉴权与多用户隔离，所有会话共用同一个 SQLite 文件。
+- 图片上传接口同样没有鉴权，只靠 5MB 体积上限、图片文件头校验和每 IP 20 次/分钟兜底；公网部署前应加网关限流或鉴权。
 - `/api/v1/models` 依赖百炼外网额度接口，断网或额度接口异常时模型选择器会为空。
 
 ## 常见坑
