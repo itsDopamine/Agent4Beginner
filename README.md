@@ -10,23 +10,24 @@
 
 ```text
 .
-├── README.md                       # 本文件：总览与快速开始
-├── docs/
-│   ├── AI应用开发全程笔记.md        # 完整笔记（六模块 + 速查 + 踩坑 + 自测）
-│   └── AI应用开发全程笔记.html      # 同上，浏览器阅读版
-├── idoc/
-│   └── 从SDK到Agent-调用分层与模型接入笔记.md  # API 分层 / 参数判断 / 排错笔记
-├── src/
-│   ├── 00-init.ipynb               # OpenAI SDK 多轮对话示例
-│   ├── 01-langchain.ipynb          # LangChain Agent 入门
-│   ├── 02-langchain-ollama.ipynb   # Ollama 本地模型与 thinking
-│   ├── 03-message.ipynb            # 消息类型与多模态
-│   ├── 04-prompts.ipynb            # 提示词与结构化输出
-│   └── 05-tools.ipynb              # 工具调用
-└── test.py
+├── README.md                       # 本文件：总览与启动方式
+├── backend/                        # Python 后端（FastAPI + LangChain）
+│   ├── src/
+│   │   ├── app/                    # FastAPI 应用（agents / api / common / models）
+│   │   ├── bailian/                # 百炼额度查询与模型选择 SDK
+│   │   ├── 00-init.ipynb ~ 06-memory.ipynb   # 课程 notebook
+│   │   └── 07-fastapi.py
+│   ├── pyproject.toml  uv.lock
+│   └── test.py
+├── frontend/                       # Next.js 前端（静态导出）
+│   ├── app/ components/ lib/ types/
+│   ├── out/                        # npm run build 产物，由 FastAPI 直接托管
+│   └── package.json  next.config.ts
+├── docs/                           # 完整课程笔记（Markdown / HTML）
+└── idoc/                           # 专题笔记与临时文件
 ```
 
-`.env` 用于存放 API 密钥、Base URL 和模型名，已被 `.gitignore` 排除，不会提交到仓库。
+密钥与模型名放在 `backend/.env`（已忽略，不会提交）；前端接口地址放在 `frontend/.env.local`（参考 `.env.local.example`）。
 
 ## 学习路线
 
@@ -46,16 +47,15 @@
 
 ## 快速开始
 
-前提：安装 [uv](https://docs.astral.sh/uv/) 和 Python（课程使用 3.12/3.13）。
+前提：安装 [uv](https://docs.astral.sh/uv/) 和 Python 3.12。
 
 ```bash
-uv init --python 3.13
-uv add openai python-dotenv notebook
+cd backend
 uv sync
 uv run jupyter notebook
 ```
 
-在仓库根目录创建 `.env`（已忽略，不会提交），按你使用的模型服务商填写：
+在 `backend/` 下创建 `.env`（已忽略，不会提交），按你使用的模型服务商填写：
 
 ```dotenv
 # 百炼兼容模式
@@ -73,14 +73,55 @@ DECISION_MODEL=decision-model
 OLLAMA_MODEL=mimo-v2.6
 ```
 
-打开 `src/00-init.ipynb`，运行单元格即可看到多轮对话示例：先用 OpenAI SDK 构造 `client`，再维护 `messages` 数组把历史对话带回给模型。模型名从 `.env` 的 `QWEN4_MAX_MODEL` 读取，改一处即可全局切换。
+打开 `backend/src/00-init.ipynb`，运行单元格即可看到多轮对话示例：先用 OpenAI SDK 构造 `client`，再维护 `messages` 数组把历史对话带回给模型。模型名从 `backend/.env` 的 `QWEN4_MAX_MODEL` 读取，改一处即可全局切换。
 
-进阶模块还会用到：
+进阶模块还会用到（在 `backend/` 下执行）：
 
 ```bash
 uv add langchain langchain-deepseek   # 厂商包不能漏，OpenAI 用 langchain-openai
 uv add langgraph-checkpoint-sqlite    # 需要数据库持久化记忆时
 ```
+
+## 运行私厨应用
+
+后端在 `backend/`（FastAPI，8001），前端在 `frontend/`（Next.js，开发端口 3000）。前后端在同一仓库，改前端不需要打包复制。
+
+### 方式一：双进程开发（推荐）
+
+```bash
+# 终端 1：后端
+cd backend
+uv sync
+uv run uvicorn app.main:app --port 8001 --reload
+```
+
+```bash
+# 终端 2：前端
+cd frontend
+npm ci
+npm run dev
+```
+
+打开 <http://localhost:3000>。修改 `frontend/app`、`frontend/components`、`frontend/lib` 保存即热更新；修改 `backend/src` 后由 `--reload` 自动重启。接口文档：<http://127.0.0.1:8001/docs>。
+
+### 方式二：单端口演示
+
+```bash
+cd frontend && npm run build      # 产物固定输出到 frontend/out
+cd ../backend && uv run uvicorn app.main:app --port 8001
+```
+
+打开 <http://127.0.0.1:8001>。`backend/src/app/main.py` 直接托管 `frontend/out`（可用 `STATIC_DIR` 环境变量覆盖），不需要复制；此模式下前端改动需重新 build。
+
+### 前端接口地址
+
+默认 `http://localhost:8001`。需要修改时复制 `frontend/.env.local.example` 为 `.env.local`：
+
+```dotenv
+NEXT_PUBLIC_API_BASE=http://localhost:8001
+```
+
+跨机器访问前把地址改成对端可访问的地址；同源部署（FastAPI 托管前端）可留空，请求会走相对路径。
 
 ## 笔记怎么用
 

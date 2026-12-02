@@ -3,7 +3,7 @@
  */
 import type {ModelOption} from "@/types/chat";
 
-const API_BASE = "http://localhost:8001";
+const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8001";
 
 /**
  * 获取 OSS 预签名上传 URL
