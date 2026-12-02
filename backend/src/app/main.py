@@ -34,7 +34,14 @@ app.include_router(models.router, prefix="/api/v1", tags=["模型列表"])
 app.include_router(oss.router, prefix="/api/v1", tags=["申请上传签名url"])
 
 # 3.挂载前端资源
-static_dir = os.path.join(os.path.dirname(__file__), "static")
+# 优先级：STATIC_DIR 环境变量 > 仓库根 frontend/out（Next 构建产物）> 旧的内置 static
+REPO_ROOT = os.path.dirname(os.path.dirname(os.path.dirname(os.path.dirname(os.path.abspath(__file__)))))
+static_candidates = [
+    os.getenv("STATIC_DIR"),
+    os.path.join(REPO_ROOT, "frontend", "out"),
+    os.path.join(os.path.dirname(__file__), "static"),
+]
+static_dir = next((p for p in static_candidates if p and os.path.exists(p)), static_candidates[1])
 if os.path.exists(static_dir):
     app.mount("/", StaticFiles(directory=static_dir, html=True), name="static")
 
