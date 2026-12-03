@@ -22,6 +22,7 @@
 .
 ├── README.md                       # 本文件：总览与启动方式
 ├── AGENTS.md                       # 编码 Agent 的迭代指南（人类也可读）
+├── 版本记录.md                     # 里程碑 tag、提交号与归档链接
 ├── backend/                        # Python 后端（FastAPI + LangChain）
 │   ├── README.md                   # 后端说明
 │   ├── src/
@@ -41,6 +42,12 @@
 ```
 
 密钥与模型名放在 `backend/.env`（已忽略，不会提交）；前端接口地址放在 `frontend/.env.local`（参考 `.env.local.example`）。运行时数据在 `backend/src/app/db/personal_chief.db`，删除该文件即重置本地会话。
+
+## 版本与归档
+
+发版时三处代码版本号保持一致：`backend/pyproject.toml`、`backend/src/app/main.py`、`frontend/package.json`（锁文件随之更新）。
+
+- 当前版本、每个里程碑的 tag、提交号与下载链接：[版本记录.md](版本记录.md)（以该表为准）
 
 ## 学习路线
 

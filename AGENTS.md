@@ -63,23 +63,24 @@ frontend/
 
 ## 分支策略
 
-仓库有两条长期开发分支，按目录分工，`master` 只做集成：
+仓库有两条长期开发分支，按目录分工；`master` 做集成，同时是唯一发版分支：
 
 | 分支 | 负责范围 | 允许提交的路径 |
 | --- | --- | --- |
-| `master` | 集成/稳定 | 接收合并；根目录文档与配置（`README.md`、`AGENTS.md`、`.gitignore`、`idoc/`、`docs/`）可直接提交 |
+| `master` | 集成/稳定 + 发版 | 接收合并；根目录文档与配置（`README.md`、`AGENTS.md`、`版本记录.md`、`.gitignore`、`idoc/`、`docs/`）；发版用的版本号（`backend/pyproject.toml`、`backend/uv.lock`、`backend/src/app/main.py`、`frontend/package.json`、`frontend/package-lock.json`）与 tag |
 | `dev-back` | 后端 | `backend/` |
 | `dev-front` | 前端 | `frontend/` |
 
 规则：
 
 1. 动手前先执行 `git branch --show-current`；不在对应分支就先 `git switch <branch>`。
-2. 后端改动只提交到 `dev-back`，前端改动只提交到 `dev-front`。不要在前端分支里顺手改 `backend/`，反之亦然。
-3. 根目录文档/配置提交到 `master`，随后同步到两条 dev 分支：`git switch dev-back && git merge master`、`git switch dev-front && git merge master`。
+2. 功能与业务改动只提交到对应 dev 分支：后端 `backend/` 走 `dev-back`，前端 `frontend/` 走 `dev-front`。不要在前端分支里顺手改 `backend/`，反之亦然。**版本号、版本记录、tag 属于发版动作，统一在 `master` 上做**（见规则 8），不走 dev 分支。
+3. 根目录文档/配置与发版结果提交到 `master`，随后同步到两条 dev 分支：`git switch dev-back && git merge master`、`git switch dev-front && git merge master`。
 4. 功能完成后从 `master` 合并对应分支，保留分支上下文：`git switch master && git merge --no-ff dev-back -m "merge: 后端 <功能>"`。
 5. 同步 `master` 到 dev 分支用 merge，不要 rebase 已共享的历史。
 6. 跨端功能按「先后端、后前端」推进：后端在 `dev-back` 完成并合并到 `master` 后，`dev-front` 先 `git merge master`，再对接新接口；不要用前端分支临时改后端绕过依赖。
 7. 合并前在当前分支跑完「迭代流程」里的验证项，验证不通过不合并。
+8. **发版只在 `master` 上做**：升三处版本号（`backend/pyproject.toml` 后跑 `uv lock`、`backend/src/app/main.py`、`frontend/package.json` 用 `npm version <版本> --no-git-tag-version`）→ 更新 `版本记录.md` → 按「迭代流程」第 4 步验证 → 提交 → `git tag -a vX.Y.Z` → `git push origin master && git push origin vX.Y.Z` → 再把 `master` merge 进两条 dev 分支并推送，让版本号在三条分支上一致。
 
 ## 迭代流程
 
@@ -108,6 +109,7 @@ frontend/
 ## 禁止事项
 
 - 不提交 `.env`、`node_modules/`、`.next/`、`out/`、`.venv/`、`*.db`、`__pycache__/`。
+- 不在 `dev-back` / `dev-front` 上单独升版本号或打 tag；版本号只从 `master` 同步下来。
 - 不新增或恢复 `backend/src/app/static` 构建产物；不要恢复「build 后复制」的老流程。
 - 不把密钥写进代码或前端；`NEXT_PUBLIC_*` 会被打进前端包，不能放敏感值。
 - 不使用根目录残留的旧 `.venv`（依赖在 `backend/.venv`）。
@@ -133,6 +135,7 @@ frontend/
 ## 相关文档
 
 - `README.md`：总览、启动方式、常见问题。
+- `版本记录.md`：tag、提交号与归档链接；发版时在这里追加一行。
 - `backend/README.md`：后端启动与目录说明。
 - `docs/AI应用开发全程笔记.md`：课程完整笔记（学习用）。
 - `idoc/`：专题笔记与方案文档。

@@ -15,7 +15,7 @@ setup_logging()
 app = FastAPI(
     title="Personal Chief API",
     description="私厨",
-    version="0.1.0"
+    version="0.2.0"
 )
 
 # 1. 配置跨域资源共享 (CORS)
