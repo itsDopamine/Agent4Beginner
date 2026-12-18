@@ -26,7 +26,15 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+    const [toast, setToast] = useState("");
     const wrapperRef = useRef<HTMLDivElement>(null);
+    const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const showToast = (message: string) => {
+        setToast(message);
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        toastTimer.current = setTimeout(() => setToast(""), 3200);
+    };
 
     const loadModels = useCallback(async () => {
         setLoading(true);
@@ -64,6 +72,7 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
         return () => {
             document.removeEventListener("mousedown", handlePointerDown);
             document.removeEventListener("keydown", handleKeyDown);
+            if (toastTimer.current) clearTimeout(toastTimer.current);
         };
     }, []);
 
@@ -126,6 +135,9 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
                                 aria-selected={selected}
                                 className={`model-option ${selected ? "is-selected" : ""}`}
                                 onClick={() => {
+                                    if (model.remaining <= 0 || model.remaining_percent === null) {
+                                        showToast("该模型暂无可用额度，调用可能失败");
+                                    }
                                     onChange(model.model);
                                     setOpen(false);
                                 }}
@@ -150,6 +162,8 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
                     })}
                 </div>
             )}
+
+            {toast && <div className="model-toast" role="status">{toast}</div>}
         </div>
     );
 }

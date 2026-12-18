@@ -541,6 +541,24 @@ body {
     color: var(--clay);
   }
 
+  .model-toast {
+    position: fixed;
+    left: 50%;
+    bottom: 116px;
+    transform: translateX(-50%);
+    z-index: 80;
+    max-width: calc(100vw - 40px);
+    padding: 9px 14px;
+    border: 1px solid rgba(194, 74, 50, 0.28);
+    border-radius: 10px;
+    background: var(--paper-raised);
+    box-shadow: 0 10px 30px -16px rgba(65, 40, 25, 0.55);
+    color: var(--tomato-dark);
+    font-size: 12px;
+    white-space: nowrap;
+    pointer-events: none;
+  }
+
   .model-option {
     display: block;
     width: 100%;
