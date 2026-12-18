@@ -177,6 +177,37 @@ def _tool_output_text(output: Any) -> str:
     return str(output)
 
 
+def _usage_from_metadata(usage: Any) -> dict[str, int] | None:
+    """把消息的 usage_metadata 归一为 token 统计字段；无用量时返回 None。"""
+    if not isinstance(usage, dict):
+        return None
+    input_tokens = int(usage.get("input_tokens") or 0)
+    output_tokens = int(usage.get("output_tokens") or 0)
+    total_tokens = int(usage.get("total_tokens") or (input_tokens + output_tokens))
+    details = usage.get("output_token_details")
+    reasoning_tokens = (
+        int(details.get("reasoning") or 0) if isinstance(details, dict) else 0
+    )
+    if input_tokens <= 0 and output_tokens <= 0 and total_tokens <= 0:
+        return None
+    return {
+        "input_tokens": input_tokens,
+        "output_tokens": output_tokens,
+        "total_tokens": total_tokens,
+        "reasoning_tokens": reasoning_tokens,
+    }
+
+
+def _sum_usage(calls: list[dict[str, int]]) -> dict[str, int]:
+    """按回合累加多次模型调用的 token 用量。"""
+    return {
+        "input_tokens": sum(call["input_tokens"] for call in calls),
+        "output_tokens": sum(call["output_tokens"] for call in calls),
+        "total_tokens": sum(call["total_tokens"] for call in calls),
+        "reasoning_tokens": sum(call["reasoning_tokens"] for call in calls),
+    }
+
+
 connection = sqlite3.connect(str(CHAT_DB_PATH), check_same_thread=False)
 connection.execute("PRAGMA journal_mode=WAL")
 connection.execute("PRAGMA busy_timeout=5000")
@@ -196,6 +227,7 @@ def get_agent(model: str | None = None):
             model=name,
             base_url=os.getenv("DASHSCOPE_BASE_URL"),
             api_key=os.getenv("DASHSCOPE_API_KEY"),
+            stream_usage=True,
         )
         _agents[name] = create_agent(
             chat_model,
@@ -212,7 +244,8 @@ def stream_events(
     """结构化流式回答，yield (事件名, 数据字典)。
 
     事件：thinking（思考增量）、text（正文增量）、tool_start / tool_end（工具流程）、
-    done（完成）、error（失败）。旧版纯文本接口由 stream_answer 过滤正文事件得到。
+    usage（本次回答累计 token 用量）、done（完成）、error（失败）。
+    旧版纯文本接口由 stream_answer 过滤正文事件得到。
     """
     logger.info("[用户]: %s, image: %s, thread_id: %s, model: %s", prompt, img_url, thread_id, model)
     try:
@@ -225,6 +258,7 @@ def stream_events(
                 {"type": "text", "text": prompt},
             ])
         pending_tools: dict[str, dict[str, Any]] = {}
+        usage_by_call: dict[str, dict[str, int]] = {}
         for mode, data in agent.stream(
             {"messages": [message]},
             {"configurable": {"thread_id": thread_id}},
@@ -237,6 +271,15 @@ def stream_events(
                 node = (metadata or {}).get("langgraph_node")
                 if node and node != "model":
                     continue
+                usage = _usage_from_metadata(getattr(chunk, "usage_metadata", None))
+                if usage:
+                    call_id = str(
+                        getattr(chunk, "id", "") or f"call_{len(usage_by_call) + 1}"
+                    )
+                    usage_by_call[call_id] = usage
+                    total = _sum_usage(list(usage_by_call.values()))
+                    total["calls"] = len(usage_by_call)
+                    yield ("usage", total)
                 reasoning = _extract_reasoning(chunk)
                 if reasoning:
                     yield ("thinking", {"delta": reasoning})
@@ -306,7 +349,7 @@ def stream_answer(
 
 
 def get_messages(thread_id: str) -> list[dict[str, Any]]:
-    """读取会话历史；助手消息附带思考文本与工具步骤，供前端还原过程面板。"""
+    """读取会话历史；助手消息附带思考文本、工具步骤与 token 用量，供前端还原。"""
     checkpoint = checkpointer.get({"configurable": {"thread_id": thread_id}})
     if not checkpoint:
         return []
@@ -316,6 +359,7 @@ def get_messages(thread_id: str) -> list[dict[str, Any]]:
     pending_steps: list[dict[str, Any]] = []
     step_map: dict[str, dict[str, Any]] = {}
     pending_thinking: list[str] = []
+    pending_usage: list[dict[str, int]] = []
     for msg in messages:
         if isinstance(msg, HumanMessage):
             if msg.content:
@@ -323,7 +367,11 @@ def get_messages(thread_id: str) -> list[dict[str, Any]]:
             pending_steps = []
             step_map = {}
             pending_thinking = []
+            pending_usage = []
         elif isinstance(msg, AIMessage):
+            usage = _usage_from_metadata(getattr(msg, "usage_metadata", None))
+            if usage:
+                pending_usage.append(usage)
             reasoning = _extract_reasoning(msg)
             if reasoning:
                 pending_thinking.append(reasoning)
@@ -344,10 +392,15 @@ def get_messages(thread_id: str) -> list[dict[str, Any]]:
                     entry["thinking"] = "".join(pending_thinking)
                 if pending_steps:
                     entry["steps"] = [dict(step) for step in pending_steps]
+                if pending_usage:
+                    total = _sum_usage(pending_usage)
+                    total["calls"] = len(pending_usage)
+                    entry["usage"] = total
                 result.append(entry)
                 pending_steps = []
                 step_map = {}
                 pending_thinking = []
+                pending_usage = []
         elif isinstance(msg, ToolMessage):
             step = step_map.get(str(msg.tool_call_id or ""))
             if step is None:
