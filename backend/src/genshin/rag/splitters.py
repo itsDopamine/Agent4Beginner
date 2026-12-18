@@ -7,8 +7,11 @@ PDF 解析结果是有标题层级的 Markdown；两张表格图按「表头 + �
 from __future__ import annotations
 
 import re
+from collections import OrderedDict
 
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
+
+SPLITTER_VERSION = 2
 
 HEADERS = [
     ("#", "h1"),
@@ -17,6 +20,15 @@ HEADERS = [
 ]
 CHUNK_SIZE = 1000
 CHUNK_OVERLAP = 150
+MAX_CONTENT_LENGTH = 3500
+TABLE_GROUP_ROWS = 12
+GRAPH_GROUP_CHARS = 1500
+
+_IMAGE_PLACEHOLDER = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_TABLE_SEPARATOR = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")
+_RELATION_SPLIT = re.compile(r"\s*(?:->|→|—|–|：|:)\s*")
+_HEADING_LINE = re.compile(r"^(?:#{1,6}\s*|\*\*)(.+?)(?:\*\*)?$")
+_GRAPH_SKIP_PREFIXES = ("以下", "说明", "备注", "提示", "（无", "(无")
 
 
 def _chunks(text: str, metadata: dict, source: str, doc_type: str) -> list[dict]:
@@ -32,7 +44,7 @@ def _chunks(text: str, metadata: dict, source: str, doc_type: str) -> list[dict]
             continue
         result.append({
             "id": f"{source}:{doc_type}:{index}",
-            "content": piece,
+            "content": piece[:MAX_CONTENT_LENGTH],
             "source": source,
             "doc_type": doc_type,
             "chunk_index": index,
@@ -53,54 +65,125 @@ def split_markdown(text: str, metadata: dict) -> list[dict]:
         chunks.extend(_chunks(body, {**metadata, "section": heading}, source, "pdf"))
     if not chunks:
         chunks.extend(_chunks(text, metadata, source, "pdf"))
-    # _chunks 在每个标题段内从 0 开始编号，这里统一重排，避免跨段 id 冲突被 upsert 覆盖
+    # _chunks 在每个标题段内从 0 开始编号，这里统一重排；
+    # id 带上分卷标识，避免多个分卷都从 0 开始而互相覆盖。
+    part_key = metadata.get("page_range") or str(metadata.get("page", ""))
     for index, chunk in enumerate(chunks):
-        chunk["id"] = f"{source}:pdf:{index}"
+        chunk["id"] = f"{source}:pdf:{part_key}:{index}"
         chunk["chunk_index"] = index
     return chunks
 
 
-def split_table(text: str, metadata: dict, group_rows: int = 12) -> list[dict]:
-    """表格图：每 group_rows 行成一块，首块带上表头，保留行列对应关系。"""
+def _strip_placeholders(lines: list[str]) -> list[str]:
+    cleaned = []
+    for line in lines:
+        line = _IMAGE_PLACEHOLDER.sub("", line).strip()
+        if line:
+            cleaned.append(line)
+    return cleaned
+
+
+def split_table(text: str, metadata: dict, group_rows: int = TABLE_GROUP_ROWS) -> list[dict]:
+    """表格图：识别表头与数据行，按行分组并重复表头，保留行列对应关系。"""
     source = metadata.get("source", "unknown")
-    lines = [line.strip() for line in text.splitlines() if line.strip()]
-    if not lines:
+    lines = _strip_placeholders([line.strip() for line in text.splitlines()])
+    lines = [line for line in lines if line and not _TABLE_SEPARATOR.match(line)]
+    if len(lines) < 2:
         return []
+
     header = lines[0]
-    chunks = []
-    for start in range(1, len(lines), group_rows):
-        group = lines[start:start + group_rows]
-        body = f"表头：{header}\n" + "\n".join(group)
+    rows = lines[1:]
+    chunks: list[dict] = []
+    current: list[str] = []
+    current_len = len(header)
+
+    def flush() -> None:
+        nonlocal current, current_len
+        if not current:
+            return
+        index = len(chunks)
+        body = f"表头：{header}\n" + "\n".join(current)
         chunks.append({
-            "id": f"{source}:table:{start}",
-            "content": body,
+            "id": f"{source}:table:{index}",
+            "content": body[:MAX_CONTENT_LENGTH],
             "source": source,
             "doc_type": "table",
-            "chunk_index": start,
+            "chunk_index": index,
             **metadata,
         })
+        current = []
+        current_len = len(header)
+
+    for row in rows:
+        if current and (len(current) >= group_rows or current_len + len(row) + 1 > MAX_CONTENT_LENGTH - 20):
+            flush()
+        current.append(row)
+        current_len += len(row) + 1
+    flush()
     return chunks
 
 
 def split_graph(text: str, metadata: dict) -> list[dict]:
-    """人物关系图：按人物节点聚合其所有关系描述。"""
+    """人物关系图：按人物节点聚合其关系行，过长时按字符上限拆块。
+
+    兼容两种转写格式：
+    - 旧格式：每行「人物：与某某的关系（...）」；
+    - 新格式：「**人物** / ### 人物」标题行 + 「- 关系 → 对象」条目行。
+    """
     source = metadata.get("source", "unknown")
-    groups: dict[str, list[str]] = {}
-    for line in text.splitlines():
-        line = re.sub(r"^[-*#\s]+", "", line).strip()
+    groups: "OrderedDict[str, list[str]]" = OrderedDict()
+    current_person = ""
+    for raw in text.splitlines():
+        line = _IMAGE_PLACEHOLDER.sub("", raw).strip()
         if not line:
             continue
-        pieces = re.split(r"\s*(?:->|—|–|-|：|:)\s*", line, maxsplit=1)
-        key = pieces[0][:40]
-        groups.setdefault(key, []).append(line)
-    return [
-        {
-            "id": f"{source}:graph:{index}",
-            "content": "\n".join(lines),
-            "source": source,
-            "doc_type": "graph",
-            "chunk_index": index,
-            **metadata,
-        }
-        for index, (_, lines) in enumerate(groups.items())
-    ]
+        heading = _HEADING_LINE.match(line)
+        if heading:
+            name = heading.group(1).strip().strip("*").strip()
+            if name:
+                current_person = name[:40]
+            continue
+        line = re.sub(r"^[-*•\s\d.、]+", "", line).strip().rstrip("*").strip()
+        if not line or not _RELATION_SPLIT.search(line):
+            continue
+        if line.startswith(_GRAPH_SKIP_PREFIXES):
+            continue
+        if current_person and "→" in line and "：" not in line and ":" not in line:
+            relation = line
+            line = f"{current_person}：{relation}"
+            key = current_person
+        else:
+            pieces = _RELATION_SPLIT.split(line, maxsplit=1)
+            key = pieces[0].strip()[:40]
+        if not key:
+            continue
+        bucket = groups.setdefault(key, [])
+        if line not in bucket:
+            bucket.append(line)
+
+    chunks: list[dict] = []
+    for lines in groups.values():
+        current: list[str] = []
+        current_len = 0
+        for line in lines:
+            if current and current_len + len(line) + 1 > GRAPH_GROUP_CHARS:
+                chunks.append(_graph_chunk(source, metadata, chunks, "\n".join(current)))
+                current = []
+                current_len = 0
+            current.append(line)
+            current_len += len(line) + 1
+        if current:
+            chunks.append(_graph_chunk(source, metadata, chunks, "\n".join(current)))
+    return chunks
+
+
+def _graph_chunk(source: str, metadata: dict, chunks: list[dict], content: str) -> dict:
+    index = len(chunks)
+    return {
+        "id": f"{source}:graph:{index}",
+        "content": content[:MAX_CONTENT_LENGTH],
+        "source": source,
+        "doc_type": "graph",
+        "chunk_index": index,
+        **metadata,
+    }

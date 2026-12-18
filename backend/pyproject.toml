@@ -10,6 +10,7 @@ dependencies = [
     "fastmcp>=3.4.12",
     "httpx",
     "ipykernel",
+    "jieba>=0.42",
     "langchain",
     "langchain-mcp-adapters>=0.3.2",
     "langchain-openai",

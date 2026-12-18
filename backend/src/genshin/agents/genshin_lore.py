@@ -19,7 +19,10 @@ from genshin.common.logger import logger
 from genshin.rag.retriever import retrieve
 
 
-@tool("retrieve_lore", description="从提瓦特/至冬资料库检索考据资料。回答世界观问题前必须先调用。")
+@tool(
+    "retrieve_lore",
+    description="从提瓦特/至冬资料库检索考据资料（PDF 正文、表格图、人物关系图）。回答世界观问题前必须先调用。",
+)
 def retrieve_lore(query: str) -> str:
     """检索本地知识库，返回带来源的资料片段。"""
     return retrieve(query)
@@ -53,7 +56,8 @@ system_prompt = """
 
 回答流程：
 1. 凡是涉及世界观、人物、历史、剧情的问题，必须先调用 retrieve_lore 工具检索本地资料库。
-2. 优先依据检索结果作答，并在关键结论后标注来源，例如【来源：文件名 p.12】。
+2. 优先依据检索结果作答，并在关键结论后标注来源，例如【来源：文件名 p.12】；
+   资料来自表格图或人物关系图时，标注为【来源：文件名（表格图）】或【来源：文件名（人物关系图）】。
 3. 检索结果不足时，可以调用 web_search 补充，但要明确区分「资料库记载」和「网络信息」。
 4. 两者都找不到时，直接说明资料中没有相关记载，不要编造设定或剧情。
 
