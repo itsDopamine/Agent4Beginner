@@ -1,7 +1,7 @@
 """Milvus 向量库封装。
 
-Milvus Lite 阶段只做稠密检索；schema 预留 sparse 字段，切到 Standalone 后
-可直接启用 BM25 + RRF 混合检索。建库与查询共用 genshin.rag.embeddings。
+Milvus Lite 阶段只做稠密检索；sparse 字段与混合检索（BM25 + RRF）作为
+后续扩展，切到 Standalone 后再启用。建库与查询共用 genshin.rag.embeddings。
 """
 
 from __future__ import annotations
@@ -23,7 +23,7 @@ from genshin.common.config import (
 
 _client: MilvusClient | None = None
 
-OUTPUT_FIELDS = ["content", "source", "page", "doc_type", "asset_url", "chunk_index"]
+OUTPUT_FIELDS = ["content", "source", "page", "doc_type", "chunk_index"]
 
 
 def get_client() -> MilvusClient:
@@ -48,7 +48,6 @@ def ensure_collection(client: MilvusClient | None = None) -> None:
     schema.add_field(field_name="source", datatype=DataType.VARCHAR, max_length=256)
     schema.add_field(field_name="page", datatype=DataType.INT32)
     schema.add_field(field_name="doc_type", datatype=DataType.VARCHAR, max_length=32)
-    schema.add_field(field_name="asset_url", datatype=DataType.VARCHAR, max_length=512)
     schema.add_field(field_name="chunk_index", datatype=DataType.INT32)
 
     index_params = client.prepare_index_params()
@@ -64,22 +63,31 @@ def _stable_id(chunk: dict) -> str:
     return hashlib.sha256(str(chunk.get("id", chunk.get("content", ""))).encode("utf-8")).hexdigest()
 
 
+def _collection_has_field(client: MilvusClient, field_name: str) -> bool:
+    info = client.describe_collection(collection_name=COLLECTION_NAME)
+    return any(field.get("name") == field_name for field in info.get("fields", []))
+
+
 def upsert_chunks(chunks: list[dict], vectors: list[list[float]]) -> int:
     if not chunks:
         return 0
     client = get_client()
+    # 旧 collection 仍带有 asset_url 字段时写空值兼容；新 collection 不再建该字段。
+    legacy_asset_url = _collection_has_field(client, "asset_url")
     rows = []
     for chunk, vector in zip(chunks, vectors):
-        rows.append({
+        row = {
             "id": _stable_id(chunk),
             "content": chunk.get("content", "")[:4096],
             "dense": vector,
             "source": str(chunk.get("source", ""))[:256],
             "page": int(chunk.get("page", 0) or 0),
             "doc_type": str(chunk.get("doc_type", "pdf"))[:32],
-            "asset_url": str(chunk.get("asset_url", ""))[:512],
             "chunk_index": int(chunk.get("chunk_index", 0) or 0),
-        })
+        }
+        if legacy_asset_url:
+            row["asset_url"] = ""
+        rows.append(row)
     result = client.upsert(collection_name=COLLECTION_NAME, data=rows)
     client.flush(collection_name=COLLECTION_NAME)
     return int(result.get("upsert_count", len(rows)))

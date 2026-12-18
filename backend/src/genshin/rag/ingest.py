@@ -14,7 +14,6 @@ import argparse
 import hashlib
 import json
 import os
-from urllib.parse import quote
 
 from genshin.common.config import (
     ASSETS_DIR,
@@ -196,7 +195,6 @@ def main() -> None:
         metadata = {
             "source": source,
             "page": 0,
-            "asset_url": f"/api/v1/assets/{quote(source)}",
         }
         if doc_type == "table":
             chunks = splitters.split_table(text, metadata)
