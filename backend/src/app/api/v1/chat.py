@@ -56,11 +56,3 @@ async def get_chat_messages(thread_id: str):
     """获取历史消息"""
     messages = get_messages(thread_id)
     return {"messages": messages}
-
-
-@router.delete("/chat/messages")
-async def clear_chat_messages(thread_id: str):
-    """清空历史消息（同时移除会话摘要，兼容旧客户端调用）。"""
-    clear_messages(thread_id)
-    session_store.delete_session(thread_id)
-    return {"success": True}
