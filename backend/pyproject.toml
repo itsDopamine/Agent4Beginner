@@ -13,10 +13,15 @@ dependencies = [
     "langchain",
     "langchain-mcp-adapters>=0.3.2",
     "langchain-openai",
+    "langchain-text-splitters>=1.2.0",
     "langgraph",
     "langgraph-checkpoint-sqlite",
+    "milvus-lite>=3.2.2",
+    "mineru>=4.4.6",
     "notebook",
     "openai",
+    "pillow>=13.0.0",
+    "pymilvus>=3.0.5",
     "python-dotenv",
     "uvicorn",
 ]
@@ -27,4 +32,4 @@ build-backend = "setuptools.build_meta"
 
 [tool.setuptools.packages.find]
 where = ["src"]
-include = ["app*", "bailian*"]
+include = ["app*", "bailian*", "genshin*"]
