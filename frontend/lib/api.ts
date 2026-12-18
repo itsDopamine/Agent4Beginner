@@ -1,9 +1,16 @@
 /**
  * API 调用封装。
  * 所有请求按 agent 解析后端地址：chef -> 8001，genshin -> 8002。
- * 流式协议保持裸文本分片拼接，不解析 data: 帧。
+ * chef 走旧版裸文本流；genshin 走 /chat/stream/events 结构化 SSE 事件流。
  */
-import type {AgentKey, ModelOption} from "@/types/chat";
+import type {
+    AgentKey,
+    MessageContentPart,
+    ModelOption,
+    ProcessSource,
+    ProcessStep,
+    ProcessStepStatus,
+} from "@/types/chat";
 import {getAgentBase} from "@/lib/agents";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -103,12 +110,187 @@ export async function streamChat(
 }
 
 /**
+ * 结构化事件流解析辅助
+ */
+export interface ToolStartEvent {
+    id: string;
+    name: string;
+    query: string;
+}
+
+export interface ToolEndEvent {
+    id: string;
+    name: string;
+    status: ProcessStepStatus;
+    duration_ms: number;
+    summary: string;
+    sources: ProcessSource[];
+}
+
+export interface ChatEventHandlers {
+    onThinking?: (delta: string) => void;
+    onText?: (delta: string) => void;
+    onToolStart?: (tool: ToolStartEvent) => void;
+    onToolEnd?: (tool: ToolEndEvent) => void;
+    onDone?: () => void;
+    onError?: (error: Error) => void;
+}
+
+function asRecord(value: unknown): Record<string, unknown> {
+    return value && typeof value === "object" && !Array.isArray(value)
+        ? (value as Record<string, unknown>)
+        : {};
+}
+
+function parseSources(value: unknown): ProcessSource[] {
+    if (!Array.isArray(value)) return [];
+    const sources: ProcessSource[] = [];
+    for (const item of value) {
+        const record = asRecord(item);
+        if (typeof record.source !== "string" || !record.source) continue;
+        sources.push({
+            source: record.source,
+            location: typeof record.location === "string" ? record.location : undefined,
+        });
+    }
+    return sources;
+}
+
+function parseSseFrame(frame: string): { event: string; data: Record<string, unknown> } | null {
+    let eventName = "message";
+    const dataLines: string[] = [];
+    for (const line of frame.split(/\r?\n/)) {
+        if (!line || line.startsWith(":")) continue;
+        if (line.startsWith("event:")) {
+            eventName = line.slice(6).trim();
+        } else if (line.startsWith("data:")) {
+            dataLines.push(line.slice(5).trimStart());
+        }
+    }
+    if (dataLines.length === 0) return null;
+    try {
+        return {event: eventName, data: asRecord(JSON.parse(dataLines.join("\n")))};
+    } catch {
+        return null;
+    }
+}
+
+/**
+ * 结构化流式聊天（原神考据助手）：解析 SSE 帧，分发思考、正文与工具过程事件
+ */
+export async function streamChatEvents(
+    message: string,
+    handlers: ChatEventHandlers,
+    image_url?: string,
+    threadId?: string,
+    model?: string,
+    agent: AgentKey = "genshin"
+): Promise<void> {
+    let finished = false;
+
+    const dispatch = (frame: string) => {
+        const parsed = parseSseFrame(frame);
+        if (!parsed) return;
+        const {event, data} = parsed;
+        if (event === "thinking" && typeof data.delta === "string") {
+            handlers.onThinking?.(data.delta);
+        } else if (event === "text" && typeof data.delta === "string") {
+            handlers.onText?.(data.delta);
+        } else if (event === "tool_start") {
+            handlers.onToolStart?.({
+                id: typeof data.id === "string" ? data.id : "",
+                name: typeof data.name === "string" ? data.name : "",
+                query: typeof data.query === "string" ? data.query : "",
+            });
+        } else if (event === "tool_end") {
+            handlers.onToolEnd?.({
+                id: typeof data.id === "string" ? data.id : "",
+                name: typeof data.name === "string" ? data.name : "",
+                status: data.status === "error" ? "error" : "done",
+                duration_ms: typeof data.duration_ms === "number" ? data.duration_ms : 0,
+                summary: typeof data.summary === "string" ? data.summary : "",
+                sources: parseSources(data.sources),
+            });
+        } else if (event === "done") {
+            finished = true;
+            handlers.onDone?.();
+        } else if (event === "error") {
+            finished = true;
+            const errorMessage =
+                typeof data.message === "string" && data.message
+                    ? data.message
+                    : "考据失败，请稍后再试。";
+            handlers.onError?.(new Error(errorMessage));
+        }
+    };
+
+    try {
+        const response = await fetch(`${getAgentBase(agent)}/api/v1/chat/stream/events`, {
+            method: "POST",
+            body: JSON.stringify({
+                message,
+                image_url,
+                thread_id: threadId,
+                ...(model ? {model} : {}),
+            }),
+            headers: {
+                "Content-Type": "application/json",
+            },
+        });
+
+        if (!response.ok) {
+            throw new Error("请求失败");
+        }
+
+        const reader = response.body?.getReader();
+        if (!reader) {
+            throw new Error("无法读取响应流");
+        }
+
+        const decoder = new TextDecoder();
+        let buffer = "";
+
+        while (true) {
+            const {done, value} = await reader.read();
+            if (done) break;
+            buffer += decoder.decode(value, {stream: true});
+            const boundary = /\r?\n\r?\n/;
+            let match: RegExpExecArray | null;
+            while ((match = boundary.exec(buffer)) !== null) {
+                const frame = buffer.slice(0, match.index);
+                buffer = buffer.slice(match.index + match[0].length);
+                dispatch(frame);
+            }
+        }
+
+        buffer += decoder.decode();
+        if (buffer.trim()) {
+            for (const frame of buffer.split(/\r?\n\r?\n/)) {
+                dispatch(frame);
+            }
+        }
+        if (!finished) {
+            handlers.onDone?.();
+        }
+    } catch (error) {
+        handlers.onError?.(error as Error);
+    }
+}
+
+/**
  * 获取聊天历史
  */
+export interface ChatHistoryMessage {
+    role: string;
+    content: string | MessageContentPart[];
+    thinking?: string;
+    steps?: ProcessStep[];
+}
+
 export async function getChatHistory(
     threadId: string,
     agent: AgentKey = "chef"
-): Promise<{ role: string; content: string }[]> {
+): Promise<ChatHistoryMessage[]> {
     const response = await fetch(`${getAgentBase(agent)}/api/v1/chat/messages?thread_id=${threadId}`);
     if (!response.ok) {
         throw new Error("获取历史消息失败");

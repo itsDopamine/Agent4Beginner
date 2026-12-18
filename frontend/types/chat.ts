@@ -18,6 +18,26 @@ export interface Message {
   timestamp: number;
   loading?: boolean;
   streaming?: boolean; // 是否正在流式输出
+  thinking?: string; // 模型思考过程（仅返回思考字段的模型有）
+  steps?: ProcessStep[]; // Agent 工具调用流程
+}
+
+export type ProcessStepStatus = "running" | "done" | "error";
+
+export interface ProcessSource {
+  source: string;
+  location?: string;
+}
+
+// Agent 工具调用步骤（对应后端 tool_start / tool_end 事件）
+export interface ProcessStep {
+  id: string;
+  name: string;
+  query?: string;
+  status: ProcessStepStatus;
+  durationMs?: number;
+  summary?: string;
+  sources?: ProcessSource[];
 }
 
 export interface Recipe {

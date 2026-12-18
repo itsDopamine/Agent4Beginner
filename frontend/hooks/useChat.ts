@@ -4,9 +4,9 @@
  * 聊天状态机：按 Agent 分会话，切换 Agent 时各自的消息、模型、thread_id 与处理状态互不干扰。
  */
 import {useCallback, useEffect, useRef, useState} from "react";
-import type {AgentKey, Message} from "@/types/chat";
+import type {AgentKey, Message, ProcessStep} from "@/types/chat";
 import {AGENTS} from "@/lib/agents";
-import {uploadImage, streamChat, getChatHistory, clearChatHistory} from "@/lib/api";
+import {uploadImage, streamChat, streamChatEvents, getChatHistory, clearChatHistory} from "@/lib/api";
 import {generateUUID} from "@/lib/utils";
 
 interface ChatState {
@@ -71,6 +71,8 @@ export function useChat() {
                     content,
                     imageUrl,
                     timestamp: Date.now() - (history.length - index) * 1000,
+                    thinking: typeof msg.thinking === "string" ? msg.thinking : undefined,
+                    steps: Array.isArray(msg.steps) ? msg.steps : undefined,
                 };
             });
             setChats((prev) => ({
@@ -157,58 +159,125 @@ export function useChat() {
             role: "assistant",
             content: "",
             streaming: true,
+            ...(agent === "genshin" ? {thinking: "", steps: []} : {}),
         }).id;
 
         const {threadId, selectedModel} = chatsRef.current[agent];
 
+        const updateAssistant = (patch: (msg: Message) => Message) => {
+            setChats((prev) => ({
+                ...prev,
+                [agent]: {
+                    ...prev[agent],
+                    messages: prev[agent].messages.map((msg) =>
+                        msg.id === assistantId ? patch(msg) : msg
+                    ),
+                },
+            }));
+        };
+
+        const appendContent = (chunk: string) => {
+            updateAssistant((msg) => ({...msg, content: msg.content + chunk}));
+        };
+
+        const stopStreaming = (error?: Error) => {
+            if (error) console.error("聊天失败:", error);
+            updateAssistant((msg) => ({
+                ...msg,
+                content: error ? msg.content + `\n[错误]: ${error.message}` : msg.content,
+                streaming: false,
+                steps:
+                    agent === "genshin"
+                        ? (msg.steps ?? []).map((step) =>
+                              step.status === "running"
+                                  ? {...step, status: error ? "error" : "done"}
+                                  : step
+                          )
+                        : msg.steps,
+            }));
+        };
+
         try {
-            await streamChat(
-                text || config.defaultMessage,
-                (chunk) => {
-                    setChats((prev) => ({
-                        ...prev,
-                        [agent]: {
-                            ...prev[agent],
-                            messages: prev[agent].messages.map((msg) =>
-                                msg.id === assistantId ? {...msg, content: msg.content + chunk} : msg
-                            ),
+            if (agent === "genshin") {
+                await streamChatEvents(
+                    text || config.defaultMessage,
+                    {
+                        onThinking: (delta) => {
+                            updateAssistant((msg) => ({
+                                ...msg,
+                                thinking: (msg.thinking ?? "") + delta,
+                            }));
                         },
-                    }));
-                },
-                imageUrl,
-                (error) => {
-                    console.error("聊天失败:", error);
-                    setChats((prev) => ({
-                        ...prev,
-                        [agent]: {
-                            ...prev[agent],
-                            messages: prev[agent].messages.map((msg) =>
-                                msg.id === assistantId
-                                    ? {
+                        onText: appendContent,
+                        onToolStart: (tool) => {
+                            const newStep: ProcessStep = {
+                                id: tool.id,
+                                name: tool.name,
+                                query: tool.query,
+                                status: "running",
+                            };
+                            updateAssistant((msg) => ({
+                                ...msg,
+                                steps: [...(msg.steps ?? []), newStep],
+                            }));
+                        },
+                        onToolEnd: (tool) => {
+                            updateAssistant((msg) => {
+                                const steps = msg.steps ?? [];
+                                const exists = steps.some((step) => step.id === tool.id);
+                                if (!exists) {
+                                    return {
                                         ...msg,
-                                        content: msg.content + `\n[错误]: ${error.message}`,
-                                        streaming: false,
-                                    }
-                                    : msg
-                            ),
+                                        steps: [
+                                            ...steps,
+                                            {
+                                                id: tool.id,
+                                                name: tool.name,
+                                                status: tool.status,
+                                                durationMs: tool.duration_ms,
+                                                summary: tool.summary,
+                                                sources: tool.sources,
+                                            },
+                                        ],
+                                    };
+                                }
+                                return {
+                                    ...msg,
+                                    steps: steps.map((step) =>
+                                        step.id === tool.id
+                                            ? {
+                                                  ...step,
+                                                  name: tool.name || step.name,
+                                                  status: tool.status,
+                                                  durationMs: tool.duration_ms,
+                                                  summary: tool.summary,
+                                                  sources: tool.sources,
+                                              }
+                                            : step
+                                    ),
+                                };
+                            });
                         },
-                    }));
-                },
-                () => {
-                    setChats((prev) => ({
-                        ...prev,
-                        [agent]: {
-                            ...prev[agent],
-                            messages: prev[agent].messages.map((msg) =>
-                                msg.id === assistantId ? {...msg, streaming: false} : msg
-                            ),
-                        },
-                    }));
-                },
-                threadId,
-                selectedModel,
-                agent
-            );
+                        onDone: () => stopStreaming(),
+                        onError: (error) => stopStreaming(error),
+                    },
+                    imageUrl,
+                    threadId,
+                    selectedModel,
+                    agent
+                );
+            } else {
+                await streamChat(
+                    text || config.defaultMessage,
+                    appendContent,
+                    imageUrl,
+                    (error) => stopStreaming(error),
+                    () => stopStreaming(),
+                    threadId,
+                    selectedModel,
+                    agent
+                );
+            }
         } finally {
             setChats((prev) => ({...prev, [agent]: {...prev[agent], processing: false}}));
         }

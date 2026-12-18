@@ -6,6 +6,7 @@ import {Message} from "@/types/chat";
 import {Loader2, ChefHat, Compass} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {ProcessPanel} from "@/components/ProcessPanel";
 
 interface ChatMessageProps {
     message: Message;
@@ -21,6 +22,9 @@ export function ChatMessage({
     imageAlt = "食材照片",
 }: ChatMessageProps) {
     const isUser = message.role === "user";
+    const hasProcess = Boolean(
+        message.thinking?.trim() || (message.steps && message.steps.length > 0)
+    );
     const time = new Date(message.timestamp).toLocaleTimeString("zh-CN", {
         hour: "2-digit",
         minute: "2-digit",
@@ -42,7 +46,8 @@ export function ChatMessage({
                 </div>
 
                 <div>
-                    {!isUser && message.streaming && !message.content && (
+                    {!isUser && <ProcessPanel message={message}/>}
+                    {!isUser && message.streaming && !message.content && !hasProcess && (
                         <span className="typing-label">{typingLabel}</span>
                     )}
                     <div className={`bubble ${isUser ? "" : "bubble-assistant"}`}>
