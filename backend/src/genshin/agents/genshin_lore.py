@@ -5,15 +5,18 @@
 """
 
 import os
+import re
 import sqlite3
+import time
+from typing import Any
 
 import httpx
 from langchain.agents import create_agent
-from langchain.chat_models import init_chat_model
-from langchain.messages import AIMessage, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 from langchain_core.tools import tool
 from langgraph.checkpoint.sqlite import SqliteSaver
 
+from genshin.agents.chat_model import ChatDashScope
 from genshin.common.config import CHAT_DB_PATH, DEFAULT_MODEL
 from genshin.common.logger import logger
 from genshin.rag.retriever import retrieve
@@ -64,6 +67,116 @@ system_prompt = """
 回答要有条理，先给结论，再给依据；不要把资料原文大段照抄，必要时总结概括。
 """
 
+_SOURCE_RE = re.compile(r"^【\d+】来源：(.+)$", re.MULTILINE)
+
+
+def _extract_text(content: Any) -> str:
+    """把字符串或 LangChain 内容块列表归一为纯文本。"""
+    if isinstance(content, str):
+        return content
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if isinstance(block, str):
+                parts.append(block)
+            elif isinstance(block, dict) and block.get("type") in ("text", "text_delta"):
+                text = block.get("text")
+                if isinstance(text, str):
+                    parts.append(text)
+        return "".join(parts)
+    return ""
+
+
+def _extract_reasoning(message: Any) -> str:
+    """从消息的额外字段或内容块中取思考文本。"""
+    additional = getattr(message, "additional_kwargs", None) or {}
+    for key in ("reasoning_content", "reasoning"):
+        value = additional.get(key)
+        if isinstance(value, str) and value:
+            return value
+    content = getattr(message, "content", None)
+    if isinstance(content, list):
+        parts = []
+        for block in content:
+            if not isinstance(block, dict) or block.get("type") not in (
+                "reasoning",
+                "thinking",
+            ):
+                continue
+            text = block.get("reasoning") or block.get("thinking") or block.get("text")
+            if isinstance(text, str) and text:
+                parts.append(text)
+        return "".join(parts)
+    return ""
+
+
+def _extract_query(args: Any) -> str:
+    """从工具参数里取展示用的检索词。"""
+    if isinstance(args, str):
+        return args.strip()
+    if isinstance(args, dict):
+        query = args.get("query")
+        if isinstance(query, str):
+            return query.strip()
+        values = [
+            str(value)
+            for value in args.values()
+            if isinstance(value, (str, int, float))
+        ]
+        return " ".join(values).strip()
+    return ""
+
+
+def _split_source(label: str) -> dict[str, str]:
+    label = label.strip()
+    if label.endswith("）") and "（" in label:
+        index = label.rfind("（")
+        return {
+            "source": label[:index].strip(),
+            "location": label[index + 1 : -1].strip(),
+        }
+    return {"source": label, "location": ""}
+
+
+def _summarize_tool_result(tool_name: str, content: str) -> dict[str, Any]:
+    """把工具输出压缩成前端过程面板需要的摘要与来源列表。"""
+    text = content.strip()
+    if tool_name == "retrieve_lore":
+        if text.startswith("知识库暂不可用"):
+            return {"status": "error", "summary": "资料库暂不可用", "sources": []}
+        if text.startswith("知识库中没有相关内容") or not text:
+            return {"status": "done", "summary": "未命中相关资料", "sources": []}
+        labels = [match.strip() for match in _SOURCE_RE.findall(text) if match.strip()]
+        seen: set[str] = set()
+        sources = []
+        for label in labels:
+            if label in seen:
+                continue
+            seen.add(label)
+            sources.append(_split_source(label))
+        summary = f"命中 {len(sources)} 条资料" if sources else "已完成检索"
+        return {"status": "done", "summary": summary, "sources": sources[:8]}
+    if tool_name == "web_search":
+        if text.startswith("搜索失败"):
+            detail = text.split("：", 1)[-1][:120]
+            return {"status": "error", "summary": f"搜索失败：{detail}", "sources": []}
+        match = re.search(r"结果总数\s*(\d+)", text)
+        summary = f"网络搜索返回 {match.group(1)} 条结果" if match else text[:120]
+        return {"status": "done", "summary": summary, "sources": []}
+    return {"status": "done", "summary": text[:120], "sources": []}
+
+
+def _tool_output_text(output: Any) -> str:
+    if isinstance(output, str):
+        return output
+    content = getattr(output, "content", None)
+    if content is not None:
+        return _extract_text(content) or str(content)
+    if isinstance(output, dict):
+        return _extract_text(output.get("content")) or str(output.get("content") or "")
+    return str(output)
+
+
 connection = sqlite3.connect(str(CHAT_DB_PATH), check_same_thread=False)
 connection.execute("PRAGMA journal_mode=WAL")
 connection.execute("PRAGMA busy_timeout=5000")
@@ -79,9 +192,8 @@ def get_agent(model: str | None = None):
     if not name:
         raise RuntimeError("未配置默认模型（GENSHIN_DEFAULT_MODEL 或 QWEN4_MAX_MODEL）")
     if name not in _agents:
-        chat_model = init_chat_model(
+        chat_model = ChatDashScope(
             model=name,
-            model_provider="openai",
             base_url=os.getenv("DASHSCOPE_BASE_URL"),
             api_key=os.getenv("DASHSCOPE_API_KEY"),
         )
@@ -94,10 +206,14 @@ def get_agent(model: str | None = None):
     return _agents[name]
 
 
-def stream_answer(
+def stream_events(
     prompt: str, img_url: str | None, thread_id: str, model: str | None = None
 ):
-    """流式回答；yield 裸文本分片，与私厨服务协议一致。"""
+    """结构化流式回答，yield (事件名, 数据字典)。
+
+    事件：thinking（思考增量）、text（正文增量）、tool_start / tool_end（工具流程）、
+    done（完成）、error（失败）。旧版纯文本接口由 stream_answer 过滤正文事件得到。
+    """
     logger.info("[用户]: %s, image: %s, thread_id: %s, model: %s", prompt, img_url, thread_id, model)
     try:
         agent = get_agent(model)
@@ -108,33 +224,142 @@ def stream_answer(
                 {"type": "image", "url": img_url},
                 {"type": "text", "text": prompt},
             ])
-        for chunk, _metadata in agent.stream(
+        pending_tools: dict[str, dict[str, Any]] = {}
+        for mode, data in agent.stream(
             {"messages": [message]},
             {"configurable": {"thread_id": thread_id}},
-            stream_mode="messages",
+            stream_mode=["messages", "tools"],
         ):
-            if isinstance(chunk, AIMessage) and chunk.content:
-                yield chunk.content
+            if mode == "messages":
+                chunk, metadata = data
+                if not isinstance(chunk, AIMessageChunk):
+                    continue
+                node = (metadata or {}).get("langgraph_node")
+                if node and node != "model":
+                    continue
+                reasoning = _extract_reasoning(chunk)
+                if reasoning:
+                    yield ("thinking", {"delta": reasoning})
+                text = _extract_text(chunk.content)
+                if text:
+                    yield ("text", {"delta": text})
+            elif mode == "tools":
+                event_name = data.get("event")
+                if event_name == "tool-started":
+                    call_id = str(data.get("tool_call_id") or "")
+                    tool_name = str(data.get("tool_name") or "")
+                    pending_tools[call_id] = {
+                        "name": tool_name,
+                        "started": time.perf_counter(),
+                    }
+                    yield ("tool_start", {
+                        "id": call_id,
+                        "name": tool_name,
+                        "query": _extract_query(data.get("input")),
+                    })
+                elif event_name in ("tool-finished", "tool-error"):
+                    call_id = str(data.get("tool_call_id") or "")
+                    pending = pending_tools.pop(call_id, {})
+                    output = data.get("output")
+                    tool_name = str(
+                        getattr(output, "name", None) or pending.get("name") or ""
+                    )
+                    started = pending.get("started")
+                    duration_ms = (
+                        int((time.perf_counter() - started) * 1000) if started else 0
+                    )
+                    if event_name == "tool-error":
+                        result = {
+                            "status": "error",
+                            "summary": f"工具执行失败：{str(data.get('message') or '')[:120]}",
+                            "sources": [],
+                        }
+                    else:
+                        result = _summarize_tool_result(
+                            tool_name, _tool_output_text(output)
+                        )
+                        if getattr(output, "status", None) == "error" and result["status"] != "error":
+                            result["status"] = "error"
+                    yield ("tool_end", {
+                        "id": call_id,
+                        "name": tool_name,
+                        "status": result["status"],
+                        "duration_ms": duration_ms,
+                        "summary": result["summary"],
+                        "sources": result["sources"],
+                    })
+        yield ("done", {"thread_id": thread_id})
     except Exception as exc:
         logger.error("原神 Agent 回答失败: %s", exc)
-        yield "考据失败，请稍后再试。"
+        yield ("error", {"message": "考据失败，请稍后再试。"})
 
 
-def get_messages(thread_id: str) -> list[dict[str, str]]:
+def stream_answer(
+    prompt: str, img_url: str | None, thread_id: str, model: str | None = None
+):
+    """旧版纯文本流：仅转发正文，保留给旧客户端兼容。"""
+    for event, data in stream_events(prompt, img_url, thread_id, model):
+        if event == "text":
+            yield data["delta"]
+        elif event == "error":
+            yield data["message"]
+
+
+def get_messages(thread_id: str) -> list[dict[str, Any]]:
+    """读取会话历史；助手消息附带思考文本与工具步骤，供前端还原过程面板。"""
     checkpoint = checkpointer.get({"configurable": {"thread_id": thread_id}})
     if not checkpoint:
         return []
     channel_values = checkpoint.get("channel_values") or {}
     messages = channel_values.get("messages", [])
-    result = []
+    result: list[dict[str, Any]] = []
+    pending_steps: list[dict[str, Any]] = []
+    step_map: dict[str, dict[str, Any]] = {}
+    pending_thinking: list[str] = []
     for msg in messages:
-        if not msg.content:
-            continue
         if isinstance(msg, HumanMessage):
-            result.append({"role": "user", "content": msg.content})
+            if msg.content:
+                result.append({"role": "user", "content": msg.content})
+            pending_steps = []
+            step_map = {}
+            pending_thinking = []
         elif isinstance(msg, AIMessage):
-            result.append({"role": "assistant", "content": msg.content})
+            reasoning = _extract_reasoning(msg)
+            if reasoning:
+                pending_thinking.append(reasoning)
+            for tool_call in msg.tool_calls or []:
+                step = {
+                    "id": str(tool_call.get("id") or ""),
+                    "name": str(tool_call.get("name") or ""),
+                    "query": _extract_query(tool_call.get("args")),
+                    "status": "done",
+                }
+                pending_steps.append(step)
+                if step["id"]:
+                    step_map[step["id"]] = step
+            text = _extract_text(msg.content)
+            if text:
+                entry: dict[str, Any] = {"role": "assistant", "content": text}
+                if pending_thinking:
+                    entry["thinking"] = "".join(pending_thinking)
+                if pending_steps:
+                    entry["steps"] = [dict(step) for step in pending_steps]
+                result.append(entry)
+                pending_steps = []
+                step_map = {}
+                pending_thinking = []
+        elif isinstance(msg, ToolMessage):
+            step = step_map.get(str(msg.tool_call_id or ""))
+            if step is None:
+                continue
+            tool_name = str(msg.name or step["name"])
+            info = _summarize_tool_result(tool_name, _tool_output_text(msg))
+            step["status"] = info["status"]
+            step["summary"] = info["summary"]
+            if info["sources"]:
+                step["sources"] = info["sources"]
     return result
+
 
 
 def clear_messages(thread_id: str) -> None:
