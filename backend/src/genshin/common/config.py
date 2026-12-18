@@ -94,3 +94,13 @@ DEFAULT_MODEL = (
     or os.getenv("QWEN4_MAX_MODEL")
     or os.getenv("QWEN_OMNI_MODEL")
 )
+
+# 上下文管理：只压缩每次发给模型的请求，checkpoint 仍保留完整历史供前端回放。
+HISTORY_MAX_TURNS = max(0, int(os.getenv("GENSHIN_HISTORY_MAX_TURNS", "2")))
+HISTORY_ANSWER_MAX_CHARS = max(0, int(os.getenv("GENSHIN_HISTORY_ANSWER_MAX_CHARS", "1200")))
+HISTORY_DIGEST_MAX_CHARS = max(0, int(os.getenv("GENSHIN_HISTORY_DIGEST_MAX_CHARS", "1000")))
+RETRIEVE_RESULT_MAX_CHARS = max(0, int(os.getenv("GENSHIN_RETRIEVE_RESULT_MAX_CHARS", "5000")))
+WEB_SEARCH_MAX_CHARS = max(0, int(os.getenv("GENSHIN_WEB_SEARCH_MAX_CHARS", "2000")))
+CURRENT_TURN_TOOL_BUDGET_CHARS = max(
+    0, int(os.getenv("GENSHIN_CURRENT_TURN_TOOL_BUDGET_CHARS", "10000"))
+)

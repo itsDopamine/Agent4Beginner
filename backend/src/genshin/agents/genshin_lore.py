@@ -17,9 +17,22 @@ from langchain_core.tools import tool
 from langgraph.checkpoint.sqlite import SqliteSaver
 
 from genshin.agents.chat_model import ChatDashScope
-from genshin.common.config import CHAT_DB_PATH, DEFAULT_MODEL
+from genshin.agents.context import LoreContextMiddleware
+from genshin.common.config import (
+    CHAT_DB_PATH,
+    DEFAULT_MODEL,
+    RETRIEVE_RESULT_MAX_CHARS,
+    WEB_SEARCH_MAX_CHARS,
+)
 from genshin.common.logger import logger
 from genshin.rag.retriever import retrieve
+
+
+def _clip_tool_output(text: str, limit: int) -> str:
+    """限制入库/上下文中的工具原文，避免单次结果过大。"""
+    if limit <= 0 or len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + f"\n…（工具结果过长已截断，原 {len(text)} 字）"
 
 
 @tool(
@@ -28,7 +41,7 @@ from genshin.rag.retriever import retrieve
 )
 def retrieve_lore(query: str) -> str:
     """检索本地知识库，返回带来源的资料片段。"""
-    return retrieve(query)
+    return _clip_tool_output(retrieve(query), RETRIEVE_RESULT_MAX_CHARS)
 
 
 @tool("web_search", description="搜索任何东西，用于知识库没有覆盖的时效性问题。")
@@ -47,11 +60,12 @@ def web_search(query: str) -> str:
         return f"搜索失败：{exc}"
     if "error" in data:
         return f"搜索失败：{data['error']}"
-    return (
+    text = (
         f"搜索 {data.get('query', query)}："
         f"结果总数 {data.get('total_results', '')}"
         f"结果: {data.get('results', '')}"
     )
+    return _clip_tool_output(text, WEB_SEARCH_MAX_CHARS)
 
 
 system_prompt = """
@@ -233,6 +247,7 @@ def get_agent(model: str | None = None):
             chat_model,
             tools=[retrieve_lore, web_search],
             system_prompt=system_prompt,
+            middleware=[LoreContextMiddleware()],
             checkpointer=checkpointer,
         )
     return _agents[name]
