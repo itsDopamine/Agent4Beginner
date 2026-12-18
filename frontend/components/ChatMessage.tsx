@@ -8,6 +8,10 @@ import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {ProcessPanel} from "@/components/ProcessPanel";
 
+function formatTokenCount(value: number): string {
+    return value.toLocaleString("zh-CN");
+}
+
 interface ChatMessageProps {
     message: Message;
     assistantIcon?: "chef" | "compass";
@@ -77,7 +81,37 @@ export function ChatMessage({
                             </div>
                         )}
                     </div>
-                    <div className="message-meta">{time}</div>
+                    <div className="message-meta">
+                        <span>{time}</span>
+                        {!isUser && message.usage && (
+                            <span
+                                className="usage-meta"
+                                title={`本次回答累计 ${message.usage.calls} 次模型调用；输入 token 包含每轮完整上下文`}
+                            >
+                                <span>输入 {formatTokenCount(message.usage.inputTokens)}</span>
+                                <span className="usage-divider">·</span>
+                                <span>输出 {formatTokenCount(message.usage.outputTokens)}</span>
+                                {message.usage.reasoningTokens > 0 && (
+                                    <>
+                                        <span className="usage-divider">·</span>
+                                        <span>
+                                            思考 {formatTokenCount(message.usage.reasoningTokens)}
+                                        </span>
+                                    </>
+                                )}
+                                <span className="usage-divider">·</span>
+                                <span>
+                                    合计 {formatTokenCount(message.usage.totalTokens)} tokens
+                                </span>
+                                {message.usage.calls > 1 && (
+                                    <>
+                                        <span className="usage-divider">·</span>
+                                        <span>{message.usage.calls} 次调用</span>
+                                    </>
+                                )}
+                            </span>
+                        )}
+                    </div>
                 </div>
             </div>
         </div>

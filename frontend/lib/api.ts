@@ -6,6 +6,7 @@
 import type {
     AgentKey,
     MessageContentPart,
+    MessageUsage,
     ModelOption,
     ProcessSource,
     ProcessStep,
@@ -132,6 +133,7 @@ export interface ChatEventHandlers {
     onText?: (delta: string) => void;
     onToolStart?: (tool: ToolStartEvent) => void;
     onToolEnd?: (tool: ToolEndEvent) => void;
+    onUsage?: (usage: MessageUsage) => void;
     onDone?: () => void;
     onError?: (error: Error) => void;
 }
@@ -140,6 +142,12 @@ function asRecord(value: unknown): Record<string, unknown> {
     return value && typeof value === "object" && !Array.isArray(value)
         ? (value as Record<string, unknown>)
         : {};
+}
+
+function toTokenCount(value: unknown): number {
+    return typeof value === "number" && Number.isFinite(value) && value > 0
+        ? Math.round(value)
+        : 0;
 }
 
 function parseSources(value: unknown): ProcessSource[] {
@@ -211,6 +219,18 @@ export async function streamChatEvents(
                 summary: typeof data.summary === "string" ? data.summary : "",
                 sources: parseSources(data.sources),
             });
+        } else if (event === "usage") {
+            // 后端 usage 事件为本次回答内多次模型调用的累计值，直接覆盖展示
+            const inputTokens = toTokenCount(data.input_tokens);
+            const outputTokens = toTokenCount(data.output_tokens);
+            const totalTokens = toTokenCount(data.total_tokens) || inputTokens + outputTokens;
+            handlers.onUsage?.({
+                inputTokens,
+                outputTokens,
+                totalTokens,
+                reasoningTokens: toTokenCount(data.reasoning_tokens),
+                calls: Math.max(1, toTokenCount(data.calls)),
+            });
         } else if (event === "done") {
             finished = true;
             handlers.onDone?.();
@@ -280,11 +300,20 @@ export async function streamChatEvents(
 /**
  * 获取聊天历史
  */
+export interface ChatHistoryUsage {
+    input_tokens?: number;
+    output_tokens?: number;
+    total_tokens?: number;
+    reasoning_tokens?: number;
+    calls?: number;
+}
+
 export interface ChatHistoryMessage {
     role: string;
     content: string | MessageContentPart[];
     thinking?: string;
     steps?: ProcessStep[];
+    usage?: ChatHistoryUsage;
 }
 
 export async function getChatHistory(

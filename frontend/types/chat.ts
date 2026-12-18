@@ -9,6 +9,15 @@ export type MessageContentPart =
     | { type: "text"; text: string }
     | { type: "image"; url: string };
 
+// 单次回答累计 token 用量（同回合多次模型调用已累加）
+export interface MessageUsage {
+  inputTokens: number;
+  outputTokens: number;
+  totalTokens: number;
+  reasoningTokens: number;
+  calls: number;
+}
+
 export interface Message {
   id: string;
   role: MessageRole;
@@ -20,6 +29,7 @@ export interface Message {
   streaming?: boolean; // 是否正在流式输出
   thinking?: string; // 模型思考过程（仅返回思考字段的模型有）
   steps?: ProcessStep[]; // Agent 工具调用流程
+  usage?: MessageUsage; // 本次回答累计 token 用量
 }
 
 export type ProcessStepStatus = "running" | "done" | "error";

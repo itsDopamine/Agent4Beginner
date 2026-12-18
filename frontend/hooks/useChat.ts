@@ -4,9 +4,10 @@
  * 聊天状态机：按 Agent 分会话，切换 Agent 时各自的消息、模型、thread_id 与处理状态互不干扰。
  */
 import {useCallback, useEffect, useRef, useState} from "react";
-import type {AgentKey, Message, ProcessStep} from "@/types/chat";
+import type {AgentKey, Message, MessageUsage, ProcessStep} from "@/types/chat";
 import {AGENTS} from "@/lib/agents";
 import {uploadImage, streamChat, streamChatEvents, getChatHistory, clearChatHistory} from "@/lib/api";
+import type {ChatHistoryUsage} from "@/lib/api";
 import {generateUUID} from "@/lib/utils";
 
 interface ChatState {
@@ -18,6 +19,23 @@ interface ChatState {
 
 function emptyState(): ChatState {
     return {messages: [], threadId: "", selectedModel: "", processing: false};
+}
+
+function parseHistoryUsage(raw: ChatHistoryUsage | undefined): MessageUsage | undefined {
+    if (!raw) return undefined;
+    const tokenCount = (value: unknown) =>
+        typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
+    const inputTokens = tokenCount(raw.input_tokens);
+    const outputTokens = tokenCount(raw.output_tokens);
+    const totalTokens = tokenCount(raw.total_tokens) || inputTokens + outputTokens;
+    if (inputTokens === 0 && outputTokens === 0 && totalTokens === 0) return undefined;
+    return {
+        inputTokens,
+        outputTokens,
+        totalTokens,
+        reasoningTokens: tokenCount(raw.reasoning_tokens),
+        calls: Math.max(1, tokenCount(raw.calls)),
+    };
 }
 
 export function useChat() {
@@ -73,6 +91,7 @@ export function useChat() {
                     timestamp: Date.now() - (history.length - index) * 1000,
                     thinking: typeof msg.thinking === "string" ? msg.thinking : undefined,
                     steps: Array.isArray(msg.steps) ? msg.steps : undefined,
+                    usage: parseHistoryUsage(msg.usage),
                 };
             });
             setChats((prev) => ({
@@ -209,6 +228,10 @@ export function useChat() {
                             }));
                         },
                         onText: appendContent,
+                        onUsage: (usage) => {
+                            // usage 已由后端按回合内多次模型调用累计，这里直接替换避免重复相加
+                            updateAssistant((msg) => ({...msg, usage}));
+                        },
                         onToolStart: (tool) => {
                             const newStep: ProcessStep = {
                                 id: tool.id,
