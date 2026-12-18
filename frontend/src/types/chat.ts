@@ -75,7 +75,7 @@ export interface ModelOption {
 // 可切换的两个 Agent
 export type AgentKey = "chef" | "genshin";
 
-// 历史会话摘要（按 Agent 分存 localStorage，消息正文由后端 checkpoint 保存）
+// 历史会话摘要（由后端 /chat/sessions 统一返回，本地只记录当前选中的 thread_id）
 export interface ChatSession {
     threadId: string;
     title: string;
@@ -83,7 +83,7 @@ export interface ChatSession {
     updatedAt: number;
 }
 
-// 每个 Agent 的展示文案、接口地址与本地会话键
+// 每个 Agent 的展示文案、接口地址与当前会话键
 export interface AgentConfig {
     key: AgentKey;
     name: string;
@@ -91,7 +91,6 @@ export interface AgentConfig {
     description: string;
     apiBase: string;
     threadStorageKey: string;
-    sessionsStorageKey: string;
     themeClass: string;
     emptyIcon: "camera" | "compass";
     emptyNote: string;

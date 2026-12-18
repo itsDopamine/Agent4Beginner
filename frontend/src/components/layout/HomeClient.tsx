@@ -61,7 +61,7 @@ export function HomeClient() {
     const confirmDeleteSession = useCallback(
         (targetThreadId: string) => {
             if (!window.confirm("删除这条历史会话？删除后聊天记录将无法恢复。")) return;
-            handleDeleteSession(activeAgent, targetThreadId);
+            void handleDeleteSession(activeAgent, targetThreadId);
         },
         [activeAgent, handleDeleteSession]
     );

@@ -1,8 +1,9 @@
 /**
- * 对话基础接口：旧版裸文本流、历史读取与清空
+ * 对话基础接口：会话列表与删除、历史读取、旧版裸文本流
  */
 import type {
     AgentKey,
+    ChatSession,
     MessageContentPart,
     ProcessStep,
 } from "@/types/chat";
@@ -77,6 +78,49 @@ export interface ChatHistoryMessage {
     usage?: ChatHistoryUsage;
 }
 
+interface ChatSessionRecord {
+    thread_id: string;
+    title: string;
+    preview: string;
+    created_at: number;
+    updated_at: number;
+}
+
+function toChatSession(record: ChatSessionRecord): ChatSession {
+    return {
+        threadId: record.thread_id,
+        title: record.title,
+        preview: record.preview,
+        updatedAt: record.updated_at,
+    };
+}
+
+/**
+ * 获取后端统一维护的历史会话列表（按更新时间倒序）
+ */
+export async function getChatSessions(agent: AgentKey = "chef"): Promise<ChatSession[]> {
+    const response = await fetch(`${getAgentBase(agent)}/api/v1/chat/sessions`);
+    if (!response.ok) {
+        throw new Error("获取历史会话失败");
+    }
+    const data = await response.json();
+    const records: ChatSessionRecord[] = Array.isArray(data?.sessions) ? data.sessions : [];
+    return records.map(toChatSession);
+}
+
+/**
+ * 删除会话：后端同时清理会话摘要与 checkpoint
+ */
+export async function deleteChatSession(threadId: string, agent: AgentKey = "chef"): Promise<void> {
+    const response = await fetch(
+        `${getAgentBase(agent)}/api/v1/chat/sessions/${encodeURIComponent(threadId)}`,
+        {method: "DELETE"}
+    );
+    if (!response.ok) {
+        throw new Error("删除会话失败");
+    }
+}
+
 /**
  * 获取聊天历史
  */
@@ -92,17 +136,4 @@ export async function getChatHistory(
     }
     const data = await response.json();
     return data.messages;
-}
-
-/**
- * 清空聊天历史
- */
-export async function clearChatHistory(threadId: string, agent: AgentKey = "chef"): Promise<void> {
-    const response = await fetch(
-        `${getAgentBase(agent)}/api/v1/chat/messages?thread_id=${encodeURIComponent(threadId)}`,
-        {method: "DELETE"}
-    );
-    if (!response.ok) {
-        throw new Error("清空历史消息失败");
-    }
 }

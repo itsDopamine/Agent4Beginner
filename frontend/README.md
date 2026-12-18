@@ -39,7 +39,7 @@ frontend/
 │   │   └── agents.ts        # 双 Agent 配置与接口地址
 │   ├── hooks/               # useChat 状态机
 │   ├── services/            # 接口与流式适配：chat / events / images / models / sse / stream
-│   ├── utils/               # 纯工具与本地存储：会话索引、历史转换、格式化、storage、uuid
+│   ├── utils/               # 纯工具与本地存储：会话摘要、历史转换、格式化、storage、uuid
 │   ├── styles/              # tokens / base / shell / chat / composer
 │   └── types/               # TypeScript 类型
 ├── next.config.ts
@@ -57,4 +57,4 @@ frontend/
 - 组件使用 PascalCase，hooks 以 `use` 开头，样式按职责拆分。
 - 样式 token 定义在 `src/styles/tokens.css`，主题通过 `.theme-chef` / `.theme-genshin` 切换。
 - 密钥不能写入前端；`NEXT_PUBLIC_*` 会被打包进产物。
-- 历史消息正文由后端按 `thread_id` 保存在 SQLite，前端只在 `localStorage` 维护会话摘要与当前 `thread_id`（读写统一经过 `src/utils/storage.ts`，隐私模式下不抛错）。
+- 历史会话列表与消息正文均由后端 SQLite 统一保存（会话摘要表 `chat_sessions` + checkpoint）；前端启动时请求 `GET /api/v1/chat/sessions` 拉取列表，删除走 `DELETE /api/v1/chat/sessions/{thread_id}`，`localStorage` 只记录当前选中的 `thread_id`（读写统一经过 `src/utils/storage.ts`，隐私模式下不抛错）。

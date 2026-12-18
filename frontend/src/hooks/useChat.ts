@@ -1,23 +1,18 @@
 "use client";
 
 /**
- * 聊天状态机：按 Agent 分会话，各自维护历史会话、消息、模型与处理状态。
- * 新建会话时保留旧会话；消息正文按 thread_id 存在后端，切换时按需加载。
+ * 聊天状态机：按 Agent 分会话，历史会话列表以后端 /chat/sessions 为唯一数据源；
+ * localStorage 只记录当前选中的 thread_id（失效时回退到服务端最新会话）。
  */
 import {useCallback, useEffect, useRef, useState} from "react";
 import {AGENTS} from "@/config/agents";
-import {clearChatHistory, getChatHistory} from "@/services/chat";
+import {deleteChatSession, getChatHistory, getChatSessions} from "@/services/chat";
 import {uploadImage} from "@/services/images";
 import type {ToolEndEvent, ToolStartEvent} from "@/services/events";
 import {historyToMessages} from "@/utils/chat-history";
-import {
-    mergeHistorySession,
-    readSessions,
-    saveSessions,
-    touchSession,
-} from "@/utils/chat-sessions";
+import {touchSession} from "@/utils/chat-sessions";
 import {runAgentStream} from "@/services/stream";
-import {readStorage, removeStorage, writeStorage} from "@/utils/storage";
+import {readStorage, writeStorage} from "@/utils/storage";
 import {generateUUID} from "@/utils/uuid";
 import type {AgentKey, ChatSession, Message, ProcessStep} from "@/types/chat";
 
@@ -119,24 +114,6 @@ export function useChat() {
     // 切换会话/新建/删除时递增，丢弃已过期的历史请求结果。
     const historyRequestRef = useRef<Record<AgentKey, number>>({chef: 0, genshin: 0});
 
-    // 读取/生成某个 Agent 的 thread_id，并把旧的 thread_id 迁移给 chef。
-    const initThread = useCallback((agent: AgentKey): string => {
-        const config = AGENTS[agent];
-        let id = readStorage(config.threadStorageKey);
-        if (!id) {
-            if (agent === "chef") {
-                const legacy = readStorage("thread_id");
-                if (legacy) {
-                    id = legacy;
-                    removeStorage("thread_id");
-                }
-            }
-            if (!id) id = generateUUID();
-            writeStorage(config.threadStorageKey, id);
-        }
-        return id;
-    }, []);
-
     const loadHistory = useCallback(async (agent: AgentKey, threadId: string) => {
         const requestId = ++historyRequestRef.current[agent];
         setChats((prev) => ({
@@ -147,17 +124,10 @@ export function useChat() {
             const history = await getChatHistory(threadId, agent);
             if (requestId !== historyRequestRef.current[agent]) return;
             const messages = historyToMessages(agent, history ?? []);
-            setChats((prev) => {
-                const state = prev[agent];
-                const sessions = mergeHistorySession(state.sessions, agent, threadId, messages);
-                if (sessions !== state.sessions) {
-                    saveSessions(agent, sessions);
-                }
-                return {
-                    ...prev,
-                    [agent]: {...state, messages, loadingHistory: false, sessions},
-                };
-            });
+            setChats((prev) => ({
+                ...prev,
+                [agent]: {...prev[agent], messages, loadingHistory: false},
+            }));
             messageIdCounter.current = Math.max(messageIdCounter.current, messages.length);
         } catch (error) {
             console.error(`加载 ${AGENTS[agent].name} 历史消息失败:`, error);
@@ -170,18 +140,63 @@ export function useChat() {
         }
     }, []);
 
-    // 首次挂载：读取每个 Agent 的历史会话索引，并加载当前会话。
-    useEffect(() => {
-        (Object.keys(AGENTS) as AgentKey[]).forEach((key) => {
-            const sessions = readSessions(key);
-            const id = initThread(key);
+    const refreshSessions = useCallback(async (agent: AgentKey) => {
+        try {
+            const sessions = await getChatSessions(agent);
             setChats((prev) => ({
                 ...prev,
-                [key]: {...prev[key], threadId: id, sessions},
+                [agent]: {...prev[agent], sessions},
             }));
-            void loadHistory(key, id);
+        } catch (error) {
+            console.error(`刷新 ${AGENTS[agent].name} 会话列表失败:`, error);
+        }
+    }, []);
+
+    // 首次挂载：从后端拉取会话列表；优先恢复本机上次选中的 thread_id，否则打开最新会话。
+    useEffect(() => {
+        let cancelled = false;
+
+        const initAgent = async (agent: AgentKey) => {
+            const config = AGENTS[agent];
+            const storedId = readStorage(config.threadStorageKey);
+            try {
+                const sessions = await getChatSessions(agent);
+                if (cancelled) return;
+                const active =
+                    sessions.find((session) => session.threadId === storedId) ?? sessions[0];
+                const threadId = active?.threadId ?? storedId ?? generateUUID();
+                if (threadId !== storedId) {
+                    writeStorage(config.threadStorageKey, threadId);
+                }
+                setChats((prev) => ({
+                    ...prev,
+                    [agent]: {...prev[agent], sessions, threadId},
+                }));
+                if (active) {
+                    void loadHistory(agent, threadId);
+                }
+            } catch (error) {
+                if (cancelled) return;
+                console.error(`加载 ${config.name} 历史会话失败:`, error);
+                const threadId = storedId ?? generateUUID();
+                if (threadId !== storedId) {
+                    writeStorage(config.threadStorageKey, threadId);
+                }
+                setChats((prev) => ({
+                    ...prev,
+                    [agent]: {...prev[agent], threadId},
+                }));
+            }
+        };
+
+        (Object.keys(AGENTS) as AgentKey[]).forEach((agent) => {
+            void initAgent(agent);
         });
-    }, [initThread, loadHistory]);
+
+        return () => {
+            cancelled = true;
+        };
+    }, [loadHistory]);
 
     const addMessage = useCallback(
         (agent: AgentKey, message: Omit<Message, "id" | "timestamp">) => {
@@ -205,8 +220,12 @@ export function useChat() {
             setChats((prev) => {
                 const state = prev[agent];
                 if (state.threadId !== threadId) return prev;
-                const sessions = touchSession(state.sessions, agent, threadId, text);
-                saveSessions(agent, sessions);
+                const sessions = touchSession(
+                    state.sessions,
+                    threadId,
+                    text,
+                    AGENTS[agent].newChatLabel
+                );
                 return {...prev, [agent]: {...state, sessions}};
             });
         },
@@ -260,14 +279,18 @@ export function useChat() {
     }, []);
 
     const handleDeleteSession = useCallback(
-        (agent: AgentKey, threadId: string) => {
+        async (agent: AgentKey, threadId: string) => {
+            if (chatsRef.current[agent].processing) return;
+            try {
+                await deleteChatSession(threadId, agent);
+            } catch (error) {
+                console.error("删除会话失败:", error);
+                return;
+            }
             const state = chatsRef.current[agent];
-            if (state.processing) return;
-            const nextSessions = state.sessions.filter((session) => session.threadId !== threadId);
-            saveSessions(agent, nextSessions);
-            void clearChatHistory(threadId, agent).catch((error) => {
-                console.error("删除会话历史失败:", error);
-            });
+            const nextSessions = state.sessions.filter(
+                (session) => session.threadId !== threadId
+            );
             if (state.threadId !== threadId) {
                 setChats((prev) => ({
                     ...prev,
@@ -339,7 +362,7 @@ export function useChat() {
                     }
                 }
 
-                touchSessionEntry(agent, threadId, displayText);
+                touchSessionEntry(agent, threadId, prompt);
                 addMessage(agent, {role: "user", content: displayText, imageUrl});
                 const assistantId = addMessage(agent, assistantPlaceholder(agent)).id;
 
@@ -386,9 +409,11 @@ export function useChat() {
                     ...prev,
                     [agent]: {...prev[agent], processing: false},
                 }));
+                // 后端在流式请求开始时写入/更新会话摘要，回答结束后按服务端列表校准。
+                void refreshSessions(agent);
             }
         },
-        [addMessage, touchSessionEntry]
+        [addMessage, refreshSessions, touchSessionEntry]
     );
 
     const current = chats[activeAgent];

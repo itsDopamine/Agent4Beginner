@@ -222,7 +222,7 @@ export function AppSidebar({
                 )}
             </div>
 
-            <p className="sidebar__footer">历史会话保留在本机</p>
+            <p className="sidebar__footer">历史会话保存在本地服务，换端口或地址也能看到</p>
         </aside>
     );
 }
