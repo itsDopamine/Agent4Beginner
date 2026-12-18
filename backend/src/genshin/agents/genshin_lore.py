@@ -25,6 +25,7 @@ from genshin.common.config import (
     WEB_SEARCH_MAX_CHARS,
 )
 from genshin.common.logger import logger
+from genshin.common.session_store import SessionStore, describe_from_history
 from genshin.rag.retriever import retrieve
 
 
@@ -227,6 +228,7 @@ connection.execute("PRAGMA journal_mode=WAL")
 connection.execute("PRAGMA busy_timeout=5000")
 checkpointer = SqliteSaver(connection)
 checkpointer.setup()
+session_store = SessionStore(CHAT_DB_PATH)  # 会话摘要统一存数据库，不依赖浏览器端口/地址
 
 _agents: dict[str, object] = {}
 
@@ -432,3 +434,13 @@ def get_messages(thread_id: str) -> list[dict[str, Any]]:
 
 def clear_messages(thread_id: str) -> None:
     checkpointer.delete_thread(thread_id)
+
+
+def describe_session(thread_id: str) -> dict[str, Any] | None:
+    """为旧 checkpoint 生成会话摘要，用于首次列表查询时回填。"""
+    history = get_messages(thread_id)
+    if not history:
+        return None
+    checkpoint = checkpointer.get({"configurable": {"thread_id": thread_id}})
+    timestamp = checkpoint.get("ts") if isinstance(checkpoint, dict) else None
+    return describe_from_history(history, timestamp)

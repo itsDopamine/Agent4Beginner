@@ -2,7 +2,7 @@
 
 from typing import Optional
 
-from pydantic import BaseModel
+from pydantic import BaseModel, Field
 
 
 class ChatRequest(BaseModel):
@@ -22,3 +22,9 @@ class ModelOption(BaseModel):
     remaining_percent: Optional[float] = None
     usage_percent: Optional[float] = None
     expires_at: Optional[int] = None
+
+
+class SessionRenameRequest(BaseModel):
+    """重命名历史会话。"""
+
+    title: str = Field(min_length=1, max_length=60)

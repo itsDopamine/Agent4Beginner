@@ -10,6 +10,10 @@ import sqlite3
 from langgraph.checkpoint.sqlite import SqliteSaver
 from app.common.config import DB_PATH
 from app.common.logger import logger
+from app.common.session_store import (
+    SessionStore,
+    describe_from_history,
+)
 
 
 # 1. 加载环境变量
@@ -57,8 +61,11 @@ system_prompt = """
 
 # 5. 记忆管理
 connection = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+connection.execute("PRAGMA journal_mode=WAL")
+connection.execute("PRAGMA busy_timeout=5000")
 checkpointer = SqliteSaver(connection) # 创建一个SqliteSaver对象
 checkpointer.setup() # 初始化数据库
+session_store = SessionStore(DB_PATH)  # 会话摘要统一存数据库，不依赖浏览器端口/地址
 
 # 按模型缓存 agent，避免每个请求重复创建；checkpointer 共用同一份会话存储
 _agents: dict[str, object] = {}
@@ -155,6 +162,16 @@ def clear_messages(thread_id: str):
     """清空会话"""
     logger.info(f"清空历史消息，thread_id: {thread_id}")
     checkpointer.delete_thread(thread_id)
+
+
+def describe_session(thread_id: str) -> dict | None:
+    """为旧 checkpoint 生成会话摘要，用于首次列表查询时回填。"""
+    history = get_messages(thread_id)
+    if not history:
+        return None
+    checkpoint = checkpointer.get({"configurable": {"thread_id": thread_id}})
+    timestamp = checkpoint.get("ts") if isinstance(checkpoint, dict) else None
+    return describe_from_history(history, timestamp)
 
 def main():
     # input = input("请输入你的问题：")
