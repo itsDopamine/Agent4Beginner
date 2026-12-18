@@ -11,9 +11,20 @@ interface ChatInputProps {
     disabled?: boolean;
     selectedModel: string;
     onModelChange: (model: string) => void;
+    agent?: "chef" | "genshin";
+    placeholder?: string;
+    uploadLabel?: string;
 }
 
-export function ChatInput({onSend, disabled, selectedModel, onModelChange}: ChatInputProps) {
+export function ChatInput({
+    onSend,
+    disabled,
+    selectedModel,
+    onModelChange,
+    agent = "chef",
+    placeholder = "说说食材，或拍照…",
+    uploadLabel = "上传食材图片",
+}: ChatInputProps) {
     const [text, setText] = useState("");
     const [file, setFile] = useState<File | undefined>();
     const [previewUrl, setPreviewUrl] = useState<string>();
@@ -66,7 +77,7 @@ export function ChatInput({onSend, disabled, selectedModel, onModelChange}: Chat
         <div>
             {file && previewUrl && (
                 <div className="preview-thumb">
-                    <img src={previewUrl} alt="待上传的食材照片"/>
+                    <img src={previewUrl} alt={`待上传的图片（${uploadLabel}）`}/>
                     <button
                         type="button"
                         onClick={handleRemoveFile}
@@ -80,16 +91,18 @@ export function ChatInput({onSend, disabled, selectedModel, onModelChange}: Chat
 
             <div className="composer-row">
                 <ModelSelector
+                    key={agent}
                     value={selectedModel}
                     onChange={onModelChange}
                     disabled={disabled}
+                    agent={agent}
                 />
                 <button
                     type="button"
                     onClick={() => fileInputRef.current?.click()}
                     className="composer-icon"
-                    aria-label="上传食材图片"
-                    title="上传食材图片"
+                    aria-label={uploadLabel}
+                    title={uploadLabel}
                     disabled={disabled}
                 >
                     <ImageIcon size={19} strokeWidth={1.8}/>
@@ -106,7 +119,7 @@ export function ChatInput({onSend, disabled, selectedModel, onModelChange}: Chat
                     value={text}
                     onChange={(e) => setText(e.target.value)}
                     onKeyDown={handleKeyDown}
-                    placeholder="说说食材，或拍照…"
+                    placeholder={placeholder}
                     className="composer-input"
                     rows={1}
                     disabled={disabled}

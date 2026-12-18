@@ -41,3 +41,31 @@ export interface ModelOption {
   usage_percent: number | null;
   expires_at: number | null;
 }
+
+// 可切换的两个 Agent
+export type AgentKey = "chef" | "genshin";
+
+// 每个 Agent 的展示文案、接口地址与本地会话键
+export interface AgentConfig {
+    key: AgentKey;
+    name: string;
+    eyebrow: string;
+    description: string;
+    apiBase: string;
+    threadStorageKey: string;
+    // 主题类名（ genshin 用星海/至冬配色）
+    themeClass: string;
+    // 空状态
+    emptyIcon: "camera" | "compass";
+    emptyNote: string;
+    emptyTitle: string;
+    emptyCopy: string;
+    steps: [string, string, string];
+    // 输入框与会话区文案
+    placeholder: string;
+    uploadLabel: string;
+    conversationLabel: string;
+    newChatLabel: string;
+    typingLabel: string;
+    defaultMessage: string;
+}

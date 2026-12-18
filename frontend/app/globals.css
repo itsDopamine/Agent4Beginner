@@ -904,3 +904,80 @@ body {
     }
   }
 }
+
+/* ===== Agent 切换器 ===== */
+.agent-switcher {
+  display: inline-flex;
+  gap: 4px;
+  align-self: center;
+  margin: 4px 0 4px;
+  padding: 4px;
+  border: 1px solid var(--hairline);
+  border-radius: 999px;
+  background: var(--paper-raised);
+  box-shadow: 0 8px 20px -18px rgba(65, 40, 25, 0.7);
+}
+
+.agent-switch {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 15px;
+  border: 0;
+  border-radius: 999px;
+  background: transparent;
+  color: var(--ink-muted);
+  font-size: 12px;
+  font-family: var(--font-body);
+  cursor: pointer;
+  transition: background 0.18s ease, color 0.18s ease;
+}
+
+.agent-switch:hover {
+  color: var(--ink);
+}
+
+.agent-switch.is-active {
+  background: var(--tomato);
+  color: #fff;
+  box-shadow: 0 6px 14px -8px var(--tomato-dark);
+}
+
+@media (max-width: 640px) {
+  .agent-switcher {
+    align-self: stretch;
+    justify-content: center;
+  }
+  .agent-switch {
+    flex: 1 1 0;
+    justify-content: center;
+    padding: 7px 8px;
+  }
+}
+
+/* ===== 原神世界观 Agent 主题（星海 / 至冬）===== */
+.theme-genshin {
+  --paper: #eef2f8;
+  --paper-raised: #fbfcff;
+  --ink: #1c2740;
+  --ink-muted: #5c6a86;
+  --tomato: #2f5f9e;
+  --tomato-dark: #1e4377;
+  --clay: #6a7fa8;
+  --herb: #3f7d86;
+  --hairline: rgba(38, 62, 102, 0.16);
+  min-height: 100vh;
+  background-color: var(--paper);
+  background-image:
+    radial-gradient(900px 500px at 8% -5%, rgba(47, 95, 158, 0.10), transparent 60%),
+    radial-gradient(700px 420px at 92% 12%, rgba(106, 127, 168, 0.10), transparent 62%),
+    radial-gradient(800px 500px at 65% 100%, rgba(63, 125, 134, 0.08), transparent 60%);
+}
+
+.theme-genshin ::selection {
+  background: rgba(47, 95, 158, 0.20);
+}
+
+.theme-genshin .agent-switch.is-active {
+  box-shadow: 0 6px 14px -8px var(--tomato-dark);
+}

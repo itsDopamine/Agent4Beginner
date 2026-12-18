@@ -3,15 +3,23 @@
  * 聊天消息组件
  */
 import {Message} from "@/types/chat";
-import {Loader2, ChefHat} from "lucide-react";
+import {Loader2, ChefHat, Compass} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 
 interface ChatMessageProps {
     message: Message;
+    assistantIcon?: "chef" | "compass";
+    typingLabel?: string;
+    imageAlt?: string;
 }
 
-export function ChatMessage({message}: ChatMessageProps) {
+export function ChatMessage({
+    message,
+    assistantIcon = "chef",
+    typingLabel = "正在翻菜谱…",
+    imageAlt = "食材照片",
+}: ChatMessageProps) {
     const isUser = message.role === "user";
     const time = new Date(message.timestamp).toLocaleTimeString("zh-CN", {
         hour: "2-digit",
@@ -26,6 +34,8 @@ export function ChatMessage({message}: ChatMessageProps) {
                         "我"
                     ) : message.loading || message.streaming ? (
                         <Loader2 size={16} className="animate-spin"/>
+                    ) : assistantIcon === "compass" ? (
+                        <Compass size={16} strokeWidth={1.8}/>
                     ) : (
                         <ChefHat size={16} strokeWidth={1.8}/>
                     )}
@@ -33,13 +43,13 @@ export function ChatMessage({message}: ChatMessageProps) {
 
                 <div>
                     {!isUser && message.streaming && !message.content && (
-                        <span className="typing-label">正在翻菜谱…</span>
+                        <span className="typing-label">{typingLabel}</span>
                     )}
                     <div className={`bubble ${isUser ? "" : "bubble-assistant"}`}>
                         {message.imageUrl && (
                             <img
                                 src={message.imageUrl}
-                                alt="食材照片"
+                                alt={imageAlt}
                                 className="mb-2 max-w-48 rounded-lg border border-[var(--hairline)] object-cover"
                             />
                         )}

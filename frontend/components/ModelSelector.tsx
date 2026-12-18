@@ -3,12 +3,13 @@
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Check, ChevronDown, RefreshCw} from "lucide-react";
 import {getModels} from "@/lib/api";
-import type {ModelOption} from "@/types/chat";
+import type {AgentKey, ModelOption} from "@/types/chat";
 
 interface ModelSelectorProps {
     value: string;
     onChange: (model: string) => void;
     disabled?: boolean;
+    agent?: AgentKey;
 }
 
 function formatQuota(percent: number | null): string {
@@ -21,7 +22,7 @@ function quotaWidth(percent: number | null): number {
     return Math.max(0, Math.min(100, percent));
 }
 
-export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
+export function ModelSelector({value, onChange, disabled, agent = "chef"}: ModelSelectorProps) {
     const [models, setModels] = useState<ModelOption[]>([]);
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -40,7 +41,7 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
         setLoading(true);
         setError("");
         try {
-            const data = await getModels();
+            const data = await getModels(agent);
             setModels(data);
             if (!value && data.length > 0) {
                 onChange(data[0].model);
@@ -50,7 +51,7 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
         } finally {
             setLoading(false);
         }
-    }, [value, onChange]);
+    }, [value, onChange, agent]);
 
     useEffect(() => {
         void loadModels();

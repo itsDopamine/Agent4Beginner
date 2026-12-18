@@ -1,21 +1,22 @@
 /**
- * API 调用封装
+ * API 调用封装。
+ * 所有请求按 agent 解析后端地址：chef -> 8001，genshin -> 8002。
+ * 流式协议保持裸文本分片拼接，不解析 data: 帧。
  */
-import type {ModelOption} from "@/types/chat";
-
-const API_BASE = process.env.NEXT_PUBLIC_API_BASE ?? "http://localhost:8001";
+import type {AgentKey, ModelOption} from "@/types/chat";
+import {getAgentBase} from "@/lib/agents";
 
 const MAX_IMAGE_BYTES = 5 * 1024 * 1024;
 
 /**
  * 上传图片：由后端中转并统一校验体积、类型与频率
  */
-export async function uploadImage(file: File): Promise<string> {
+export async function uploadImage(file: File, agent: AgentKey = "chef"): Promise<string> {
     if (file.size > MAX_IMAGE_BYTES) {
         throw new Error("图片不能超过 5MB");
     }
 
-    const response = await fetch(`${API_BASE}/api/v1/images`, {
+    const response = await fetch(`${getAgentBase(agent)}/api/v1/images`, {
         method: "POST",
         body: file,
         headers: {
@@ -35,8 +36,8 @@ export async function uploadImage(file: File): Promise<string> {
 /**
  * 获取可用模型列表
  */
-export async function getModels(): Promise<ModelOption[]> {
-    const response = await fetch(`${API_BASE}/api/v1/models`);
+export async function getModels(agent: AgentKey = "chef"): Promise<ModelOption[]> {
+    const response = await fetch(`${getAgentBase(agent)}/api/v1/models`);
     if (!response.ok) {
         throw new Error("获取模型列表失败");
     }
@@ -53,10 +54,14 @@ export async function streamChat(
     onError?: (error: Error) => void,
     onComplete?: () => void,
     threadId?: string,
-    model?: string
+    model?: string,
+    agent: AgentKey = "chef"
 ): Promise<void> {
     try {
-        const url = new URL(`${API_BASE}/api/v1/chat/stream`);
+        const url = new URL(
+            `${getAgentBase(agent)}/api/v1/chat/stream`,
+            typeof window !== "undefined" ? window.location.origin : "http://localhost"
+        );
 
         const response = await fetch(url.toString(), {
             method: "POST",
@@ -100,8 +105,11 @@ export async function streamChat(
 /**
  * 获取聊天历史
  */
-export async function getChatHistory(threadId: string): Promise<{ role: string; content: string }[]> {
-    const response = await fetch(`${API_BASE}/api/v1/chat/messages?thread_id=${threadId}`);
+export async function getChatHistory(
+    threadId: string,
+    agent: AgentKey = "chef"
+): Promise<{ role: string; content: string }[]> {
+    const response = await fetch(`${getAgentBase(agent)}/api/v1/chat/messages?thread_id=${threadId}`);
     if (!response.ok) {
         throw new Error("获取历史消息失败");
     }
@@ -112,8 +120,8 @@ export async function getChatHistory(threadId: string): Promise<{ role: string; 
 /**
  * 清空聊天历史
  */
-export async function clearChatHistory(threadId: string): Promise<void> {
-    const response = await fetch(`${API_BASE}/api/v1/chat/messages?thread_id=${threadId}`, {
+export async function clearChatHistory(threadId: string, agent: AgentKey = "chef"): Promise<void> {
+    const response = await fetch(`${getAgentBase(agent)}/api/v1/chat/messages?thread_id=${threadId}`, {
         method: "DELETE",
     });
     if (!response.ok) {
