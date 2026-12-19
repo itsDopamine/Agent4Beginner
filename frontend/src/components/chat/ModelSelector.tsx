@@ -1,48 +1,51 @@
 "use client";
 
+/**
+ * 模型选择器：展示可用模型、额度进度与手动刷新。
+ */
 import {useCallback, useEffect, useRef, useState} from "react";
 import {Check, ChevronDown, RefreshCw} from "lucide-react";
-import {getModels} from "@/lib/api";
-import type {ModelOption} from "@/types/chat";
+import {getModels} from "@/services/models";
+import {formatQuota, quotaWidth} from "@/utils/format";
+import type {AgentKey, ModelOption} from "@/types/chat";
 
 interface ModelSelectorProps {
     value: string;
     onChange: (model: string) => void;
     disabled?: boolean;
+    agent?: AgentKey;
 }
 
-function formatQuota(percent: number | null): string {
-    if (percent === null || Number.isNaN(percent)) return "—";
-    return `${Math.round(percent)}%`;
-}
-
-function quotaWidth(percent: number | null): number {
-    if (percent === null || Number.isNaN(percent)) return 0;
-    return Math.max(0, Math.min(100, percent));
-}
-
-export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
+export function ModelSelector({value, onChange, disabled, agent = "chef"}: ModelSelectorProps) {
     const [models, setModels] = useState<ModelOption[]>([]);
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
     const [error, setError] = useState("");
+    const [toast, setToast] = useState("");
     const wrapperRef = useRef<HTMLDivElement>(null);
+    const toastTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    const showToast = (message: string) => {
+        setToast(message);
+        if (toastTimer.current) clearTimeout(toastTimer.current);
+        toastTimer.current = setTimeout(() => setToast(""), 3200);
+    };
 
     const loadModels = useCallback(async () => {
         setLoading(true);
         setError("");
         try {
-            const data = await getModels();
+            const data = await getModels(agent);
             setModels(data);
             if (!value && data.length > 0) {
                 onChange(data[0].model);
             }
-        } catch (e) {
-            setError(e instanceof Error ? e.message : "加载模型失败");
+        } catch (err) {
+            setError(err instanceof Error ? err.message : "加载模型失败");
         } finally {
             setLoading(false);
         }
-    }, [value, onChange]);
+    }, [value, onChange, agent]);
 
     useEffect(() => {
         void loadModels();
@@ -64,6 +67,7 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
         return () => {
             document.removeEventListener("mousedown", handlePointerDown);
             document.removeEventListener("keydown", handleKeyDown);
+            if (toastTimer.current) clearTimeout(toastTimer.current);
         };
     }, []);
 
@@ -87,22 +91,26 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
                 aria-haspopup="listbox"
                 title="选择对话模型"
             >
-                <span className="model-indicator" aria-hidden="true"/>
-                <span className="model-trigger-name">
+                <span className="model-trigger__dot" aria-hidden="true"/>
+                <span className="model-trigger__name">
                     {value || (loading ? "加载中…" : "选择模型")}
                 </span>
-                <span className="model-trigger-quota">
+                <span className="model-trigger__quota">
                     {current ? formatQuota(current.remaining_percent) : ""}
                 </span>
-                <ChevronDown size={13} className={open ? "is-open" : ""}/>
+                <ChevronDown
+                    size={13}
+                    className={`model-trigger__chevron ${open ? "is-open" : ""}`}
+                />
             </button>
 
             {open && (
                 <div className="model-menu" role="listbox">
-                    <div className="model-menu-head">
+                    <div className="model-menu__head">
                         <span>可用模型</span>
                         <button
                             type="button"
+                            className="model-menu__refresh"
                             onClick={() => void loadModels()}
                             disabled={loading}
                             aria-label="刷新模型额度"
@@ -111,9 +119,9 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
                         </button>
                     </div>
 
-                    {error && <p className="model-error">{error}</p>}
+                    {error && <p className="model-menu__error">{error}</p>}
                     {models.length === 0 && !loading && !error && (
-                        <p className="model-empty">暂无可用模型</p>
+                        <p className="model-menu__empty">暂无可用模型</p>
                     )}
 
                     {models.map((model) => {
@@ -126,16 +134,23 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
                                 aria-selected={selected}
                                 className={`model-option ${selected ? "is-selected" : ""}`}
                                 onClick={() => {
+                                    if (model.remaining <= 0 || model.remaining_percent === null) {
+                                        showToast("该模型暂无可用额度，调用可能失败");
+                                    }
                                     onChange(model.model);
                                     setOpen(false);
                                 }}
                             >
-                                <span className="model-option-top">
-                                    <span className="model-option-name">{model.model}</span>
+                                <span className="model-option__top">
+                                    <span className="model-option__name">{model.model}</span>
                                     {selected && <Check size={14}/>}
                                 </span>
-                                <span className="model-option-meta">
-                                    <span className={`model-type ${model.type === "Multimodal" ? "is-multimodal" : ""}`}>
+                                <span className="model-option__meta">
+                                    <span
+                                        className={`model-type ${
+                                            model.type === "Multimodal" ? "is-multimodal" : ""
+                                        }`}
+                                    >
                                         {model.type === "Multimodal" ? "多模态" : "文本"}
                                     </span>
                                     <span className="model-bar" aria-hidden="true">
@@ -148,6 +163,12 @@ export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
                             </button>
                         );
                     })}
+                </div>
+            )}
+
+            {toast && (
+                <div className="model-toast" role="status">
+                    {toast}
                 </div>
             )}
         </div>
