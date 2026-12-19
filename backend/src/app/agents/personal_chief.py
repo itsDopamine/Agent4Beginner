@@ -1,4 +1,5 @@
 import os
+import uuid
 import httpx
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
@@ -11,8 +12,12 @@ from langgraph.checkpoint.sqlite import SqliteSaver
 from app.common.config import DB_PATH
 from app.common.logger import logger
 from app.common.session_store import (
+    MessageTimeMiddleware,
     SessionStore,
     describe_from_history,
+    message_timestamp,
+    parse_timestamp,
+    stamp_message_time,
 )
 
 
@@ -85,6 +90,7 @@ def get_agent(model: str | None = None):
             chat_model,
             tools=[web_search],
             system_prompt=system_prompt,
+            middleware=[MessageTimeMiddleware()],
             checkpointer=checkpointer,
         )
     return _agents[name]
@@ -100,14 +106,22 @@ async def search_recipes(
     logger.info(f"[用户]: {prompt}, image: {img_url}, thread_id: {thread_id}, model: {model}")
     try:
         current_agent = get_agent(model)
+        user_message_id = str(uuid.uuid4())
         # 判断是否有图片，封装不同格式的消息
         if not img_url or img_url.strip() == "":
-            message = HumanMessage(content=prompt)
+            message = stamp_message_time(
+                HumanMessage(content=prompt, id=user_message_id)
+            )
         else:
-            message = HumanMessage(content=[
-                {"type": "image", "url": img_url},
-                {"type": "text", "text": prompt}
-            ])
+            message = stamp_message_time(
+                HumanMessage(
+                    content=[
+                        {"type": "image", "url": img_url},
+                        {"type": "text", "text": prompt}
+                    ],
+                    id=user_message_id,
+                )
+            )
 
         # 流式调用Agent
         for chunk, metadata in current_agent.stream(
@@ -123,7 +137,7 @@ async def search_recipes(
         yield "信息检索失败，试试看手动输入食物列表？"
 
 # 查询会话历史
-def get_messages(thread_id: str) -> list[dict[str, str]]:
+def get_messages(thread_id: str) -> list[dict[str, object]]:
     """获取会话历史"""
     logger.info(f"获取历史消息，thread_id: {thread_id}")
 
@@ -143,16 +157,21 @@ def get_messages(thread_id: str) -> list[dict[str, str]]:
     messages = channel_values.get("messages", [])
     if not messages:
         return []
-    
+
+    fallback_ts = parse_timestamp(checkpoint.get("ts"))
+
     result = []
     for msg in messages:
         if not msg.content:
             continue
 
+        ts = message_timestamp(msg)
+        if ts is None:
+            ts = fallback_ts
         if isinstance(msg, HumanMessage):
-            result.append({"role": "user", "content": msg.content})
+            result.append({"role": "user", "content": msg.content, "timestamp": ts})
         elif isinstance(msg, AIMessage):
-            result.append({"role": "assistant", "content": msg.content})
+            result.append({"role": "assistant", "content": msg.content, "timestamp": ts})
 
     # print("result", result)
     return result

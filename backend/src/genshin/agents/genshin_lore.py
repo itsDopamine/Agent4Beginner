@@ -8,6 +8,7 @@ import os
 import re
 import sqlite3
 import time
+import uuid
 from typing import Any
 
 import httpx
@@ -25,7 +26,14 @@ from genshin.common.config import (
     WEB_SEARCH_MAX_CHARS,
 )
 from genshin.common.logger import logger
-from genshin.common.session_store import SessionStore, describe_from_history
+from genshin.common.session_store import (
+    MessageTimeMiddleware,
+    SessionStore,
+    describe_from_history,
+    message_timestamp,
+    parse_timestamp,
+    stamp_message_time,
+)
 from genshin.rag.retriever import retrieve
 
 
@@ -249,7 +257,7 @@ def get_agent(model: str | None = None):
             chat_model,
             tools=[retrieve_lore, web_search],
             system_prompt=system_prompt,
-            middleware=[LoreContextMiddleware()],
+            middleware=[LoreContextMiddleware(), MessageTimeMiddleware()],
             checkpointer=checkpointer,
         )
     return _agents[name]
@@ -267,13 +275,21 @@ def stream_events(
     logger.info("[用户]: %s, image: %s, thread_id: %s, model: %s", prompt, img_url, thread_id, model)
     try:
         agent = get_agent(model)
+        user_message_id = str(uuid.uuid4())
         if not img_url or not img_url.strip():
-            message = HumanMessage(content=prompt)
+            message = stamp_message_time(
+                HumanMessage(content=prompt, id=user_message_id)
+            )
         else:
-            message = HumanMessage(content=[
-                {"type": "image", "url": img_url},
-                {"type": "text", "text": prompt},
-            ])
+            message = stamp_message_time(
+                HumanMessage(
+                    content=[
+                        {"type": "image", "url": img_url},
+                        {"type": "text", "text": prompt},
+                    ],
+                    id=user_message_id,
+                )
+            )
         pending_tools: dict[str, dict[str, Any]] = {}
         usage_by_call: dict[str, dict[str, int]] = {}
         for mode, data in agent.stream(
@@ -372,15 +388,19 @@ def get_messages(thread_id: str) -> list[dict[str, Any]]:
         return []
     channel_values = checkpoint.get("channel_values") or {}
     messages = channel_values.get("messages", [])
+    fallback_ts = parse_timestamp(checkpoint.get("ts"))
     result: list[dict[str, Any]] = []
     pending_steps: list[dict[str, Any]] = []
     step_map: dict[str, dict[str, Any]] = {}
     pending_thinking: list[str] = []
     pending_usage: list[dict[str, int]] = []
     for msg in messages:
+        timestamp = message_timestamp(msg)
+        if timestamp is None:
+            timestamp = fallback_ts
         if isinstance(msg, HumanMessage):
             if msg.content:
-                result.append({"role": "user", "content": msg.content})
+                result.append({"role": "user", "content": msg.content, "timestamp": timestamp})
             pending_steps = []
             step_map = {}
             pending_thinking = []
@@ -404,7 +424,11 @@ def get_messages(thread_id: str) -> list[dict[str, Any]]:
                     step_map[step["id"]] = step
             text = _extract_text(msg.content)
             if text:
-                entry: dict[str, Any] = {"role": "assistant", "content": text}
+                entry: dict[str, Any] = {
+                    "role": "assistant",
+                    "content": text,
+                    "timestamp": timestamp,
+                }
                 if pending_thinking:
                     entry["thinking"] = "".join(pending_thinking)
                 if pending_steps:

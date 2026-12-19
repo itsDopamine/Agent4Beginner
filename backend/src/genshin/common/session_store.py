@@ -14,9 +14,13 @@ from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable, Iterable
 
+from langchain.agents.middleware import AgentMiddleware
+from langchain_core.messages import AIMessage
+
 TITLE_MAX_LENGTH = 22
 PREVIEW_MAX_LENGTH = 42
 RENAME_MAX_LENGTH = 60
+MESSAGE_TIME_KEY = "created_at"
 
 
 def normalize_text(text: str) -> str:
@@ -77,24 +81,67 @@ def parse_timestamp(value: Any) -> int:
     return int(time.time() * 1000)
 
 
+def now_ms() -> int:
+    return int(time.time() * 1000)
+
+
+def stamp_message_time(message: Any, timestamp: int | None = None) -> Any:
+    """把毫秒时间戳写进消息自身元数据，随 checkpoint 一起持久化。"""
+    additional = dict(getattr(message, "additional_kwargs", None) or {})
+    if MESSAGE_TIME_KEY in additional:
+        return message
+    additional[MESSAGE_TIME_KEY] = timestamp if timestamp is not None else now_ms()
+    return message.model_copy(update={"additional_kwargs": additional})
+
+
+def message_timestamp(message: Any) -> int | None:
+    """读取消息自身携带的毫秒时间戳。"""
+    additional = getattr(message, "additional_kwargs", None)
+    if not isinstance(additional, dict):
+        return None
+    value = additional.get(MESSAGE_TIME_KEY)
+    if value is None:
+        return None
+    if isinstance(value, (int, float)):
+        return int(value)
+    return parse_timestamp(value)
+
+
+class MessageTimeMiddleware(AgentMiddleware):
+    """模型返回后给最后一条 AI 消息写入时间，不再另建时间表。"""
+
+    def after_model(self, state, runtime):
+        messages = state.get("messages") or []
+        if not messages:
+            return None
+        last = messages[-1]
+        if not isinstance(last, AIMessage) or message_timestamp(last) is not None:
+            return None
+        return {"messages": [stamp_message_time(last)]}
+
+
 def describe_from_history(
     history: Iterable[dict[str, Any]], timestamp: Any = None
 ) -> dict[str, Any] | None:
     """根据历史消息生成会话摘要；没有用户消息时返回 None。"""
     user_texts: list[str] = []
+    user_times: list[int] = []
     for msg in history:
         if msg.get("role") != "user":
             continue
         text = content_to_text(msg.get("content")).strip()
         if text:
             user_texts.append(text)
+            value = msg.get("timestamp")
+            if isinstance(value, (int, float)):
+                user_times.append(int(value))
     if not user_texts:
         return None
     ts = parse_timestamp(timestamp)
     return {
         "title": make_title(user_texts[0]),
         "preview": make_preview(user_texts[-1]),
-        "created_at": ts,
+        "created_at": user_times[0] if user_times else ts,
         "updated_at": ts,
     }
 
