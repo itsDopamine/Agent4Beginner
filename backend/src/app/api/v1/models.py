@@ -21,10 +21,35 @@ PREFERRED_MODELS: list[str] = [
 EXPOSED_TYPES: list[str] = ["Text", "Multimodal"]
 RESULT_LIMIT = 5
 
+# 额度接口不可用时的兜底模型类型，键与 PREFERRED_MODELS 一一对应。
+DEFAULT_MODEL_TYPES: dict[str, str] = {
+    "qwen4-max": "Text",
+    "qwen3.5-omni-plus": "Multimodal",
+    "deepseek-v4.1-flash": "Text",
+    "qwen-mt-flash": "Text",
+    "decision-model": "Text",
+}
+
+
+def _default_models() -> list[ModelOption]:
+    """构造默认模型列表，额度字段留空由前端提示。"""
+    return [
+        ModelOption(
+            model=model,
+            type=DEFAULT_MODEL_TYPES.get(model, "Text"),
+            remaining=0,
+            total=0,
+        )
+        for model in PREFERRED_MODELS[:RESULT_LIMIT]
+    ]
+
 
 @router.get("/models", response_model=list[ModelOption])
 async def list_available_models() -> list[ModelOption]:
-    """返回前端可选的 5 个模型：优先当前使用模型，且剩余额度大于 0。"""
+    """返回前端可选的 5 个模型：优先当前使用模型，且剩余额度大于 0。
+
+    额度接口不可用时回退到默认模型，额度字段留空由前端提示。
+    """
     try:
         quotas = BailianClient().list_free_tier_quotas()
         selected = select_models(
@@ -46,5 +71,5 @@ async def list_available_models() -> list[ModelOption]:
             for item in selected
         ]
     except Exception:
-        logger.exception("查询可选模型失败")
-        return []
+        logger.exception("查询可选模型失败，返回默认模型")
+        return _default_models()

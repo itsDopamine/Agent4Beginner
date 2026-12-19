@@ -1,4 +1,5 @@
 import os
+import uuid
 import httpx
 from dotenv import load_dotenv
 from langchain.chat_models import init_chat_model
@@ -10,6 +11,14 @@ import sqlite3
 from langgraph.checkpoint.sqlite import SqliteSaver
 from app.common.config import DB_PATH
 from app.common.logger import logger
+from app.common.session_store import (
+    MessageTimeMiddleware,
+    SessionStore,
+    describe_from_history,
+    message_timestamp,
+    parse_timestamp,
+    stamp_message_time,
+)
 
 
 # 1. 加载环境变量
@@ -57,8 +66,11 @@ system_prompt = """
 
 # 5. 记忆管理
 connection = sqlite3.connect(str(DB_PATH), check_same_thread=False)
+connection.execute("PRAGMA journal_mode=WAL")
+connection.execute("PRAGMA busy_timeout=5000")
 checkpointer = SqliteSaver(connection) # 创建一个SqliteSaver对象
 checkpointer.setup() # 初始化数据库
+session_store = SessionStore(DB_PATH)  # 会话摘要统一存数据库，不依赖浏览器端口/地址
 
 # 按模型缓存 agent，避免每个请求重复创建；checkpointer 共用同一份会话存储
 _agents: dict[str, object] = {}
@@ -78,6 +90,7 @@ def get_agent(model: str | None = None):
             chat_model,
             tools=[web_search],
             system_prompt=system_prompt,
+            middleware=[MessageTimeMiddleware()],
             checkpointer=checkpointer,
         )
     return _agents[name]
@@ -93,14 +106,22 @@ async def search_recipes(
     logger.info(f"[用户]: {prompt}, image: {img_url}, thread_id: {thread_id}, model: {model}")
     try:
         current_agent = get_agent(model)
+        user_message_id = str(uuid.uuid4())
         # 判断是否有图片，封装不同格式的消息
         if not img_url or img_url.strip() == "":
-            message = HumanMessage(content=prompt)
+            message = stamp_message_time(
+                HumanMessage(content=prompt, id=user_message_id)
+            )
         else:
-            message = HumanMessage(content=[
-                {"type": "image", "url": img_url},
-                {"type": "text", "text": prompt}
-            ])
+            message = stamp_message_time(
+                HumanMessage(
+                    content=[
+                        {"type": "image", "url": img_url},
+                        {"type": "text", "text": prompt}
+                    ],
+                    id=user_message_id,
+                )
+            )
 
         # 流式调用Agent
         for chunk, metadata in current_agent.stream(
@@ -116,7 +137,7 @@ async def search_recipes(
         yield "信息检索失败，试试看手动输入食物列表？"
 
 # 查询会话历史
-def get_messages(thread_id: str) -> list[dict[str, str]]:
+def get_messages(thread_id: str) -> list[dict[str, object]]:
     """获取会话历史"""
     logger.info(f"获取历史消息，thread_id: {thread_id}")
 
@@ -136,16 +157,21 @@ def get_messages(thread_id: str) -> list[dict[str, str]]:
     messages = channel_values.get("messages", [])
     if not messages:
         return []
-    
+
+    fallback_ts = parse_timestamp(checkpoint.get("ts"))
+
     result = []
     for msg in messages:
         if not msg.content:
             continue
 
+        ts = message_timestamp(msg)
+        if ts is None:
+            ts = fallback_ts
         if isinstance(msg, HumanMessage):
-            result.append({"role": "user", "content": msg.content})
+            result.append({"role": "user", "content": msg.content, "timestamp": ts})
         elif isinstance(msg, AIMessage):
-            result.append({"role": "assistant", "content": msg.content})
+            result.append({"role": "assistant", "content": msg.content, "timestamp": ts})
 
     # print("result", result)
     return result
@@ -155,6 +181,16 @@ def clear_messages(thread_id: str):
     """清空会话"""
     logger.info(f"清空历史消息，thread_id: {thread_id}")
     checkpointer.delete_thread(thread_id)
+
+
+def describe_session(thread_id: str) -> dict | None:
+    """为旧 checkpoint 生成会话摘要，用于首次列表查询时回填。"""
+    history = get_messages(thread_id)
+    if not history:
+        return None
+    checkpoint = checkpointer.get({"configurable": {"thread_id": thread_id}})
+    timestamp = checkpoint.get("ts") if isinstance(checkpoint, dict) else None
+    return describe_from_history(history, timestamp)
 
 def main():
     # input = input("请输入你的问题：")
