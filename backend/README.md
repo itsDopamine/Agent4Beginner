@@ -16,6 +16,8 @@ backend/
 │   │   └── cache.py          # 线程安全 TTL + LRU 缓存与命中统计
 │   ├── bailian/              # 百炼模型目录与免费额度查询 SDK
 │   └── *.ipynb               # 课程 notebook（不要批量执行或格式化）
+├── scripts/
+│   └── refresh_bailian_token.py  # 独立刷新百炼 CLI OAuth/Console Token（与业务解耦）
 ├── tests/                    # 标准库 unittest 测试
 ├── pyproject.toml
 └── .env                      # 密钥与模型名（不提交）
@@ -31,10 +33,22 @@ backend/
 | 启动私厨服务（8001） | `uv run uvicorn app.main:app --port 8001 --reload` |
 | 启动原神服务（8002） | `uv run uvicorn genshin.main:app --port 8002 --reload` |
 | 运行测试 | `uv run python -m unittest discover -s tests` |
+| 检查并刷新百炼 Console Token | `uv run python scripts/refresh_bailian_token.py` |
 | 运行 notebook | `uv run jupyter notebook` |
 | 检索评估 | `uv run python -m genshin.rag.evaluate --top-k 6` |
 
 前端代码在 `../frontend/`，其构建产物 `../frontend/out` 会被两个服务的 `main.py` 直接托管，无需复制。
+
+## 百炼控制台 Token 自动续期（独立脚本）
+
+`GET /api/v1/models` 需要读取控制台免费额度；控制台 Console Token 过期时会出现 `BailianGateway.Login.NotLoggedIn`。`scripts/refresh_bailian_token.py` 独立处理 `~/.bailian` 的 CLI OAuth 会话，**刷新逻辑不与业务代码耦合**；`bailian/client.py` 在接口返回登录失效（或初始 Token 缺失）时会自动调用该脚本（`--skip-probe`）并重试一次。
+
+- 自动刷新（默认生效）：接口层收到登录失效后调用脚本续期并重试，无需常驻进程或重启后端。
+- 单次检查：`uv run python scripts/refresh_bailian_token.py`。先探测当前 Console Token 是否仍被网关接受；有效时直接退出，不刷新也不续期。
+- 可选常驻巡检：`uv run python scripts/refresh_bailian_token.py --watch --interval 600`。每 10 分钟探测一次，只有网关判定登录失效/Token 缺失时才刷新；有效期间不会重复刷。
+- 强制刷新：`uv run python scripts/refresh_bailian_token.py --force`（忽略当前 Token，强制走一次 refreshToken 续期，平时不需要）。
+- 脚本只使用标准库，可脱离后端环境直接跑：`python scripts/refresh_bailian_token.py`。Windows 可用任务计划程序定时调用单次检查命令，或直接让 `--watch` 常驻。
+- 刷新优先级：优先复用未过期的 STS 重新生成 Console Token；STS 过期时才用长生命周期 `refreshToken` 续期 OAuth 访问令牌并置换 STS；不需要每小时人工登录。只有 `refreshToken` 本身失效/被撤销时，才需要执行一次 `bl auth login --oauth`（需人工浏览器授权，脚本会给出提示）。
 
 ## 账号与会话隔离
 

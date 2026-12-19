@@ -10,6 +10,8 @@ import hashlib
 import hmac
 import json
 import os
+import subprocess
+import sys
 import uuid
 from datetime import datetime, timezone
 from typing import TypedDict
@@ -22,6 +24,20 @@ TOKEN_HOST = "modelstudio.cn-beijing.aliyuncs.com"
 TOKEN_PATH = "/modelstudio/cli/generateAccessToken"
 TOKEN_ACTION = "GenerateCLIAccessToken"
 TOKEN_VERSION = "2026-02-10"
+REFRESH_SCRIPT_PATH = os.path.normpath(
+    os.path.join(
+        os.path.dirname(os.path.abspath(__file__)),
+        "..",
+        "..",
+        "scripts",
+        "refresh_bailian_token.py",
+    )
+)
+
+
+def _is_login_error_code(code: object) -> bool:
+    """识别控制台网关返回的登录失效错误（NotLogined / NotLoggedIn）。"""
+    return isinstance(code, str) and "notlog" in code.lower()
 
 # capability -> 展示用模型类型
 CAPABILITY_TYPE_MAP: dict[str, str] = {
@@ -299,6 +315,68 @@ class BailianClient:
             or self._exchange_token()
         )
 
+    def _refresh_console_token_by_script(self) -> tuple[str, str]:
+        """调用独立刷新脚本，返回 (新的 Console Token, 错误信息)。
+
+        刷新逻辑全部在 scripts/refresh_bailian_token.py 中，本客户端只负责在接口
+        返回登录失效时触发脚本并重试。
+        """
+        if not os.path.isfile(REFRESH_SCRIPT_PATH):
+            return "", f"未找到刷新脚本: {REFRESH_SCRIPT_PATH}"
+        env = os.environ.copy()
+        env["BAILIAN_CONFIG_DIR"] = self.cli_config_dir
+        try:
+            completed = subprocess.run(
+                [sys.executable, REFRESH_SCRIPT_PATH, "--skip-probe"],
+                capture_output=True,
+                text=True,
+                timeout=60,
+                env=env,
+            )
+        except subprocess.TimeoutExpired:
+            return "", "刷新脚本执行超时"
+        except OSError as exc:
+            return "", f"刷新脚本启动失败: {exc}"
+        output = "\n".join(
+            part.strip()
+            for part in (completed.stdout, completed.stderr)
+            if part and part.strip()
+        )
+        if completed.returncode != 0:
+            detail = (
+                output.splitlines()[-1]
+                if output
+                else f"刷新脚本退出码 {completed.returncode}"
+            )
+            return "", detail
+        token = self._oauth_console_token(self._cli_login())
+        if not token:
+            return "", "刷新脚本执行成功但未读取到新的 Console Token"
+        return token, ""
+
+    def _post_console(self, token: str, api: str, payload: dict) -> dict:
+        response = httpx.post(
+            "https://bailian-cs.console.aliyun.com/cli/api.json",
+            params={
+                "action": "BroadScopeAspnGateway",
+                "product": "sfm_bailian",
+                "api": api,
+            },
+            data={
+                "params": json.dumps(payload, separators=(",", ":")),
+                "region": self.region,
+            },
+            headers={
+                "Accept": "*/*",
+                "Content-Type": "application/x-www-form-urlencoded",
+                "Authorization": f"Bearer {token}",
+            },
+            timeout=self.timeout,
+        )
+        envelope = response.json()
+        inner = envelope.get("data") if isinstance(envelope, dict) else None
+        return inner if isinstance(inner, dict) else {}
+
     def _console(self, api: str, data: dict) -> dict:
         login = self._cli_login()
         switch_agent = os.getenv("BAILIAN_SWITCH_AGENT") or login.get("console_switch_agent")
@@ -317,29 +395,62 @@ class BailianClient:
             "V": "1.0",
             "Data": {**data, "cornerstoneParam": cornerstone},
         }
-        response = httpx.post(
-            "https://bailian-cs.console.aliyun.com/cli/api.json",
-            params={
-                "action": "BroadScopeAspnGateway",
-                "product": "sfm_bailian",
-                "api": api,
-            },
-            data={
-                "params": json.dumps(payload, separators=(",", ":")),
-                "region": self.region,
-            },
-            headers={
-                "Accept": "*/*",
-                "Content-Type": "application/x-www-form-urlencoded",
-                "Authorization": f"Bearer {self._resolve_console_token()}",
-            },
-            timeout=self.timeout,
+        script_attempted = False
+        fallback_attempted = False
+        refresh_error = ""
+        try:
+            token = self._resolve_console_token()
+        except Exception as exc:
+            script_attempted = True
+            token, refresh_error = self._refresh_console_token_by_script()
+            if not token:
+                raise RuntimeError(
+                    f"控制台接口 {api} 失败: {exc}，自动刷新失败: "
+                    f"{refresh_error or '未知错误'}，请运行 bl auth login --oauth 重新登录"
+                ) from exc
+
+        tried: set[str] = set()
+        last_error = ""
+        while token and token not in tried:
+            tried.add(token)
+            inner = self._post_console(token, api, payload)
+            if inner.get("success", True):
+                return inner
+            code = inner.get("errorCode")
+            if not _is_login_error_code(code):
+                message = f"控制台接口 {api} 失败: {code or inner}"
+                if refresh_error:
+                    message += f"（自动刷新失败: {refresh_error}）"
+                raise RuntimeError(message)
+            last_error = str(code)
+            if not script_attempted:
+                script_attempted = True
+                refreshed, refresh_error = self._refresh_console_token_by_script()
+                if refreshed and refreshed not in tried:
+                    token = refreshed
+                    continue
+                if refreshed and not refresh_error:
+                    refresh_error = "刷新脚本返回的 Token 与当前失效 Token 相同"
+            if not fallback_attempted:
+                fallback_attempted = True
+                fallback = ""
+                try:
+                    fallback = self._exchange_token()
+                except Exception as exc:
+                    if not refresh_error:
+                        refresh_error = str(exc)
+                if fallback and fallback not in tried:
+                    token = fallback
+                    continue
+            break
+        suffix = (
+            f"，自动刷新失败: {refresh_error}"
+            if refresh_error
+            else "，请运行 bl auth login --oauth 重新登录"
         )
-        envelope = response.json()
-        inner = envelope.get("data") or {}
-        if not inner.get("success", True):
-            raise RuntimeError(f"控制台接口 {api} 失败: {inner.get('errorCode') or inner}")
-        return inner
+        raise RuntimeError(
+            f"控制台接口 {api} 失败: {last_error or '无法获取控制台 token'}{suffix}"
+        )
 
     # ---------- 免费额度 ----------
     def list_free_tier_quotas(self, *, valid_only: bool = True) -> list[QuotaRecord]:
