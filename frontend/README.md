@@ -14,8 +14,9 @@ npm run build     # 静态构建，输出到 out/
 
 接口地址从 `.env.local` 读取（参考 `.env.local.example`）：
 
-- `NEXT_PUBLIC_API_BASE`：AI 私人厨师后端，默认 `http://localhost:8001`
-- `NEXT_PUBLIC_GENSHIN_API_BASE`：原神考据助手后端，默认 `http://localhost:8002`
+- `NEXT_PUBLIC_API_BASE`：AI 私人厨师后端，默认 `http://<当前页面主机名>:8001`
+- `NEXT_PUBLIC_GENSHIN_API_BASE`：原神考据助手后端，默认 `http://<当前页面主机名>:8002`
+- 未配置时跟随浏览器当前 hostname（`localhost` / `127.0.0.1` / 局域网地址），保证页面与接口同站、登录 Cookie 正常携带
 - 同源部署时留空，请求走相对路径
 
 > 项目使用 `output: "export"`，不能使用 server actions、依赖服务端的 route handler 或 `rewrites`；新增交互需写成客户端组件。
@@ -72,7 +73,7 @@ frontend/
 - 侧栏账号区展示登录状态：游客显示「游客试用中」与「登录 / 注册」入口，登录后显示用户名与退出按钮；生成回答期间禁止切换账号。账号弹窗（`components/auth/AuthDialog.tsx`）负责本地表单校验并展示后端错误文案（如用户名或密码错误、用户名已被占用）。
 - 游客试用再合并：未登录也可以正常聊天；登录/注册成功后 `useChat.applyIdentity` 会用新身份重新拉取两个 Agent 的会话列表并加载匹配会话。首个注册账号还会一次性继承旧库历史；本机游客会话由后端合并进账号。
 - 身份切换后会重置 `localStorage` 中不匹配当前身份的 `thread_id`：若账号下没有该会话则生成新 UUID，避免向上一身份的会话发消息导致 404。
-- Cookie 按 host 共享，开发时必须保持页面与 API 的 `localhost` 或 `127.0.0.1` 一致；其他来源需在后端 `CORS_ORIGINS` 白名单中配置。清 Cookie 会回到游客态，登录同一账号仍可找回账号数据；游客数据仅存在当前浏览器，未登录前清 Cookie 或换设备不会带到其他设备。
+- Cookie 按 host 共享：默认接口地址跟随页面 hostname，避免页面在 `127.0.0.1` 而接口指向 `localhost` 形成跨站请求，导致 `SameSite=Lax` 登录 Cookie 不携带、刷新后丢登录态。手工覆盖 `NEXT_PUBLIC_*` 时需保持与页面主机一致；跨来源访问还要在后端 `CORS_ORIGINS` 白名单中配置。清 Cookie 会回到游客态，登录同一账号仍可找回账号数据；游客数据仅存在当前浏览器，未登录前清 Cookie 或换设备不会带到其他设备。
 - 图片上传只保留给私厨（`POST /api/v1/images`）；原神侧栏不显示上传入口，请求体只携带文本字段。
 
 ### 流式回答

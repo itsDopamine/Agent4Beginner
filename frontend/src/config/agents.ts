@@ -1,20 +1,29 @@
 /**
  * Agent 配置 registry：厨师与原神世界观两个独立服务。
  *
- * - chef（AI 私人厨师）：默认 http://localhost:8001，沿用 NEXT_PUBLIC_API_BASE。
- * - genshin（原神世界观考据助手）：默认 http://localhost:8002，走 NEXT_PUBLIC_GENSHIN_API_BASE。
+ * - chef（AI 私人厨师）：默认 http://<当前页面主机>:8001，沿用 NEXT_PUBLIC_API_BASE。
+ * - genshin（原神世界观考据助手）：默认 http://<当前页面主机>:8002，走 NEXT_PUBLIC_GENSHIN_API_BASE。
+ * 默认跟随页面主机名（127.0.0.1 / localhost / 局域网地址），避免页面与接口跨站导致登录 Cookie 丢失；
  * 同源部署（FastAPI 托管 frontend/out）时环境变量可留空，请求走相对路径。
  */
 import type {AgentConfig, AgentKey} from "@/types/chat";
 
-function resolveBase(envValue: string | undefined, fallback: string): string {
-    // 显式空串表示同源部署，走相对路径；未设置则用默认端口。
-    if (envValue !== undefined) return envValue.replace(/\/$/, "");
-    return fallback;
+function defaultBase(port: number): string {
+    const host =
+        typeof window !== "undefined" && window.location.hostname
+            ? window.location.hostname
+            : "localhost";
+    return `http://${host}:${port}`;
 }
 
-const CHEF_BASE = resolveBase(process.env.NEXT_PUBLIC_API_BASE, "http://localhost:8001");
-const GENSHIN_BASE = resolveBase(process.env.NEXT_PUBLIC_GENSHIN_API_BASE, "http://localhost:8002");
+function resolveBase(envValue: string | undefined, port: number): string {
+    // 显式空串表示同源部署，走相对路径；未设置则按当前页面主机名与默认端口拼接。
+    if (envValue !== undefined) return envValue.replace(/\/$/, "");
+    return defaultBase(port);
+}
+
+const CHEF_BASE = resolveBase(process.env.NEXT_PUBLIC_API_BASE, 8001);
+const GENSHIN_BASE = resolveBase(process.env.NEXT_PUBLIC_GENSHIN_API_BASE, 8002);
 
 export const AGENTS: Record<AgentKey, AgentConfig> = {
     chef: {
