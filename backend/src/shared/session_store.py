@@ -23,7 +23,9 @@ RENAME_MAX_LENGTH = 60
 MESSAGE_INDEX_MAX_CHARS = 4000
 MESSAGE_TIME_KEY = "created_at"
 LEGACY_USER_ID = "legacy"
-LEGACY_CLAIMED_KEY = "legacy_claimed_at"
+# 首个注册账号继承旧数据的一次性标记；不复用旧版匿名继承的 legacy_claimed_at，
+# 这样旧库里已被匿名 Cookie 领走的数据也能在首次注册时收归账号。
+LEGACY_CLAIMED_KEY = "account_legacy_claimed_at"
 
 
 class SessionOwnershipError(PermissionError):
@@ -164,6 +166,159 @@ def _escape_like(value: str) -> str:
     return value.replace("\\", "\\\\").replace("%", "\\%").replace("_", "\\_")
 
 
+def _table_exists(con: sqlite3.Connection, name: str) -> bool:
+    return (
+        con.execute(
+            "SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?", (name,)
+        ).fetchone()
+        is not None
+    )
+
+
+def _claim_legacy_conn(
+    con: sqlite3.Connection,
+    user_id: str,
+    now: int | None = None,
+    *,
+    include_anonymous: bool = False,
+) -> int:
+    """在已存在的事务连接里把旧数据一次性转给 user_id。"""
+    claimed = con.execute(
+        "SELECT value FROM app_meta WHERE key = ?", (LEGACY_CLAIMED_KEY,)
+    ).fetchone()
+    if claimed is not None:
+        return 0
+    if include_anonymous:
+        cur = con.execute(
+            "UPDATE chat_sessions SET user_id = ? WHERE user_id != ?",
+            (user_id, user_id),
+        )
+        if _table_exists(con, "session_messages"):
+            con.execute(
+                "UPDATE session_messages SET user_id = ? WHERE user_id != ?",
+                (user_id, user_id),
+            )
+        if _table_exists(con, "thread_summaries"):
+            con.execute(
+                "UPDATE thread_summaries SET user_id = ? WHERE user_id != ?",
+                (user_id, user_id),
+            )
+    else:
+        cur = con.execute(
+            "UPDATE chat_sessions SET user_id = ? WHERE user_id = ?",
+            (user_id, LEGACY_USER_ID),
+        )
+        if _table_exists(con, "session_messages"):
+            con.execute(
+                "UPDATE session_messages SET user_id = ? WHERE user_id = ?",
+                (user_id, LEGACY_USER_ID),
+            )
+        if _table_exists(con, "thread_summaries"):
+            con.execute(
+                "UPDATE thread_summaries SET user_id = ? WHERE user_id = ?",
+                (user_id, LEGACY_USER_ID),
+            )
+    con.execute(
+        "INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)",
+        (LEGACY_CLAIMED_KEY, str(now if now is not None else now_ms())),
+    )
+    return cur.rowcount
+
+
+def claim_legacy_sessions(
+    db_path: str | Path,
+    user_id: str,
+    now: int | None = None,
+    *,
+    include_anonymous: bool = False,
+) -> int:
+    """不加载完整 SessionStore，直接打开已有会话库完成首次账号继承。
+
+    include_anonymous=True 用于首个注册账号：把旧版 legacy 行以及匿名 Cookie
+    名下的全部历史会话/消息索引/摘要转给该账号。
+    """
+    if not user_id:
+        return 0
+    path = Path(db_path)
+    if not path.exists():
+        return 0
+    con = sqlite3.connect(str(path), timeout=5, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA busy_timeout=5000")
+    try:
+        if not _table_exists(con, "chat_sessions"):
+            return 0
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            if not _table_exists(con, "app_meta"):
+                con.execute(
+                    "CREATE TABLE app_meta (key TEXT PRIMARY KEY, value TEXT NOT NULL DEFAULT '')"
+                )
+            count = _claim_legacy_conn(
+                con, user_id, now=now, include_anonymous=include_anonymous
+            )
+            con.execute("COMMIT")
+            return count
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+    finally:
+        con.close()
+
+
+def merge_guest_sessions(
+    db_path: str | Path, source_user_id: str, target_user_id: str
+) -> int:
+    """把游客名下的会话迁移到账号；thread_id 冲突的会话保持不动，避免串数据。"""
+    if not source_user_id or not target_user_id or source_user_id == target_user_id:
+        return 0
+    path = Path(db_path)
+    if not path.exists():
+        return 0
+    con = sqlite3.connect(str(path), timeout=5, isolation_level=None)
+    con.row_factory = sqlite3.Row
+    con.execute("PRAGMA busy_timeout=5000")
+    try:
+        if not _table_exists(con, "chat_sessions"):
+            return 0
+        con.execute("BEGIN IMMEDIATE")
+        try:
+            rows = con.execute(
+                "SELECT thread_id FROM chat_sessions WHERE user_id = ? "
+                "AND thread_id NOT IN ("
+                "SELECT thread_id FROM chat_sessions WHERE user_id = ?)",
+                (source_user_id, target_user_id),
+            ).fetchall()
+            thread_ids = [row["thread_id"] for row in rows]
+            if thread_ids:
+                placeholders = ",".join("?" for _ in thread_ids)
+                params: list[Any] = [target_user_id, source_user_id, *thread_ids]
+                con.execute(
+                    "UPDATE chat_sessions SET user_id = ? "
+                    f"WHERE user_id = ? AND thread_id IN ({placeholders})",
+                    params,
+                )
+                if _table_exists(con, "session_messages"):
+                    con.execute(
+                        "UPDATE session_messages SET user_id = ? "
+                        f"WHERE user_id = ? AND thread_id IN ({placeholders})",
+                        params,
+                    )
+                if _table_exists(con, "thread_summaries"):
+                    con.execute(
+                        "UPDATE thread_summaries SET user_id = ? "
+                        f"WHERE user_id = ? AND thread_id IN ({placeholders})",
+                        params,
+                    )
+            con.execute("COMMIT")
+            return len(thread_ids)
+        except BaseException:
+            con.execute("ROLLBACK")
+            raise
+    finally:
+        con.close()
+
+
 class SessionStore:
     """基于 SQLite 的会话元数据/搜索索引/摘要存储。"""
 
@@ -260,23 +415,18 @@ class SessionStore:
             "updated_at": row["updated_at"],
         }
 
-    def claim_legacy(self, user_id: str, now: int | None = None) -> int:
-        """把旧数据（user_id='legacy'）的会话一次性继承给首个有效用户。"""
+    def claim_legacy(
+        self,
+        user_id: str,
+        now: int | None = None,
+        *,
+        include_anonymous: bool = False,
+    ) -> int:
+        """把旧数据一次性继承给指定用户（include_anonymous 时包含匿名历史）。"""
         with self._connect() as con:
-            claimed = con.execute(
-                "SELECT value FROM app_meta WHERE key = ?", (LEGACY_CLAIMED_KEY,)
-            ).fetchone()
-            if claimed is not None:
-                return 0
-            cur = con.execute(
-                "UPDATE chat_sessions SET user_id = ? WHERE user_id = ?",
-                (user_id, LEGACY_USER_ID),
+            return _claim_legacy_conn(
+                con, user_id, now=now, include_anonymous=include_anonymous
             )
-            con.execute(
-                "INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)",
-                (LEGACY_CLAIMED_KEY, str(now if now is not None else now_ms())),
-            )
-            return cur.rowcount
 
     def list_sessions(
         self,
@@ -611,6 +761,7 @@ class SessionStore:
 
 
 __all__ = [
+    "LEGACY_CLAIMED_KEY",
     "LEGACY_USER_ID",
     "MESSAGE_INDEX_MAX_CHARS",
     "MessageTimeMiddleware",
@@ -619,10 +770,12 @@ __all__ = [
     "SessionOwnershipError",
     "SessionStore",
     "TITLE_MAX_LENGTH",
+    "claim_legacy_sessions",
     "content_to_text",
     "describe_from_history",
     "make_preview",
     "make_title",
+    "merge_guest_sessions",
     "message_timestamp",
     "normalize_text",
     "now_ms",

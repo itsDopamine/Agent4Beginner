@@ -1,7 +1,9 @@
-"""匿名身份（HttpOnly Cookie）与跨域配置辅助。
+"""身份解析中间件：登录账号优先，未登录时回退到匿名游客 Cookie。
 
-同一浏览器的不同端口共享同一 host 的 Cookie，因此 8001/8002 两个服务天然共用
-一个不透明随机用户标识；它只用于会话隔离，不是登录凭证。
+- `agent0_session`：登录凭证 Cookie（由 `/api/v1/auth/login|register` 签发），
+  中间件查账号库解析出账号，并把账号 id 作为统一 `user_id`。
+- `agent0_uid`：游客身份 Cookie（历史兼容）；未登录时作为 `user_id`，同一 host
+  的 8001/8002 共享。登录/注册时由账号路由把游客会话合并到账号。
 """
 
 from __future__ import annotations
@@ -9,11 +11,13 @@ from __future__ import annotations
 import logging
 import os
 import uuid
-from typing import Any, Callable
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request
 from fastapi.middleware.cors import CORSMiddleware
 from starlette.datastructures import MutableHeaders
+
+from shared.auth import AccountStore, SESSION_COOKIE_NAME
 
 logger = logging.getLogger("shared.identity")
 
@@ -69,21 +73,20 @@ def _parse_cookie(header: str) -> dict[str, str]:
 
 
 class IdentityMiddleware:
-    """读取/签发匿名身份 Cookie，并在首次有效请求时继承旧数据。
+    """解析登录账号/游客身份，并为缺少游客 Cookie 的请求补发一个。
 
-    `claim_legacy` 接收当前 user_id，由各服务传入自己的会话存储方法；每个进程
-    只成功调用一次。
+    不在这里继承旧数据：旧数据由首个注册账号在注册时一次性继承。
     """
 
     def __init__(
         self,
         app: Any,
         *,
-        claim_legacy: Callable[[str], Any] | None = None,
+        account_store: AccountStore | None = None,
         cookie_secure: bool | None = None,
     ) -> None:
         self.app = app
-        self.claim_legacy = claim_legacy
+        self.account_store = account_store
         if cookie_secure is None:
             cookie_secure = os.getenv("COOKIE_SECURE", "").strip().lower() in {
                 "1",
@@ -92,7 +95,6 @@ class IdentityMiddleware:
                 "on",
             }
         self.cookie_secure = cookie_secure
-        self._legacy_claimed = False
 
     def _cookie_header(self, user_id: str) -> str:
         parts = [
@@ -117,29 +119,32 @@ class IdentityMiddleware:
                 raw_cookie = value.decode("latin-1")
                 break
         cookie_map = _parse_cookie(raw_cookie)
-        user_id = normalize_user_id(cookie_map.get(COOKIE_NAME))
+
+        guest_id = normalize_user_id(cookie_map.get(COOKIE_NAME))
         issue_cookie = False
-        if user_id is None:
-            user_id = str(uuid.uuid4())
+        if guest_id is None:
+            guest_id = str(uuid.uuid4())
             issue_cookie = True
 
-        state = scope.setdefault("state", {})
-        state["user_id"] = user_id
-
-        if self.claim_legacy is not None and not self._legacy_claimed:
+        account = None
+        token = cookie_map.get(SESSION_COOKIE_NAME)
+        if token and self.account_store is not None:
             try:
-                claimed = self.claim_legacy(user_id)
-                self._legacy_claimed = True
-                if claimed:
-                    logger.info("旧对话数据已继承给首个访问用户: %s 个会话", claimed)
+                account = self.account_store.resolve_session(token)
             except Exception:
-                logger.exception("继承旧对话数据失败")
+                logger.exception("解析登录会话失败")
+
+        state = scope.setdefault("state", {})
+        state["guest_user_id"] = guest_id
+        state["account"] = account
+        state["auth_token"] = token if account is not None else None
+        state["user_id"] = account["id"] if account is not None else guest_id
 
         if not issue_cookie:
             await self.app(scope, receive, send)
             return
 
-        cookie_header = self._cookie_header(user_id)
+        cookie_header = self._cookie_header(guest_id)
 
         async def send_wrapper(message: dict[str, Any]) -> None:
             if message.get("type") == "http.response.start":
@@ -159,5 +164,6 @@ def get_user_id(request: Request) -> str:
 
 @router.get("/identity")
 async def identity(request: Request) -> dict[str, Any]:
-    """建立匿名身份 Cookie；前端启动时先调用一次。"""
-    return {"ok": True}
+    """建立游客 Cookie 并返回当前登录状态；前端启动时调用一次。"""
+    account = getattr(request.state, "account", None)
+    return {"ok": True, "authenticated": account is not None, "user": account}

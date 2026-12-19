@@ -11,6 +11,7 @@ from fastapi.staticfiles import StaticFiles
 
 from genshin.api.v1 import chat, models, rag
 from genshin.common.logger import setup_logging
+from shared.auth import AccountStore, create_auth_router
 from shared.identity import (
     IdentityMiddleware,
     add_cors_middleware,
@@ -25,19 +26,17 @@ app = FastAPI(
     version="0.1.0",
 )
 
-
-def _claim_legacy(user_id: str) -> int:
-    from genshin.agents.genshin_lore import session_store
-
-    return session_store.claim_legacy(user_id)
-
+account_store = AccountStore()
 
 # 身份中间件在内、CORS 在外：预检请求直接由 CORS 处理，普通请求先解析身份。
-app.add_middleware(IdentityMiddleware, claim_legacy=_claim_legacy)
+app.add_middleware(IdentityMiddleware, account_store=account_store)
 add_cors_middleware(app)
 
 # API 路由必须先注册，否则会被后面的静态挂载吞掉
 app.include_router(identity_router, prefix="/api/v1", tags=["身份"])
+app.include_router(
+    create_auth_router(account_store), prefix="/api/v1", tags=["账号"]
+)
 app.include_router(chat.router, prefix="/api/v1", tags=["对话"])
 app.include_router(models.router, prefix="/api/v1", tags=["模型列表"])
 app.include_router(rag.router, prefix="/api/v1", tags=["知识库"])

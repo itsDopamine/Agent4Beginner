@@ -7,6 +7,7 @@ from app.api.v1 import chat
 from app.api.v1 import images
 from app.api.v1 import models
 from app.common.logger import setup_logging
+from shared.auth import AccountStore, create_auth_router
 from shared.identity import (
     IdentityMiddleware,
     add_cors_middleware,
@@ -22,19 +23,17 @@ app = FastAPI(
     version="0.3.0"
 )
 
+account_store = AccountStore()
 
-def _claim_legacy(user_id: str) -> int:
-    from app.agents.personal_chief import session_store
-
-    return session_store.claim_legacy(user_id)
-
-
-# 1. 身份与跨域：CORS 按白名单配置并允许携带匿名 Cookie
-app.add_middleware(IdentityMiddleware, claim_legacy=_claim_legacy)
+# 1. 身份与跨域：CORS 按白名单配置并允许携带登录/游客 Cookie
+app.add_middleware(IdentityMiddleware, account_store=account_store)
 add_cors_middleware(app)
 
 # 2.挂载路由
 app.include_router(identity_router, prefix="/api/v1", tags=["身份"])
+app.include_router(
+    create_auth_router(account_store), prefix="/api/v1", tags=["账号"]
+)
 app.include_router(chat.router, prefix="/api/v1", tags=["对话"])
 app.include_router(models.router, prefix="/api/v1", tags=["模型列表"])
 app.include_router(images.router, prefix="/api/v1", tags=["图片上传"])
