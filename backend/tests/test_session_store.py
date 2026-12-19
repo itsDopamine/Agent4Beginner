@@ -9,9 +9,11 @@ from shared.session_store import (
     LEGACY_USER_ID,
     SessionOwnershipError,
     SessionStore,
+    claim_legacy_sessions,
     describe_from_history,
     make_preview,
     make_title,
+    merge_guest_sessions,
     message_timestamp,
     parse_timestamp,
     stamp_message_time,
@@ -58,6 +60,76 @@ class SessionStoreTests(TempDirMixin, unittest.TestCase):
         self.assertEqual(second, 0)
         self.assertIsNotNone(self.store.get_session("user-a", "legacy-thread"))
         self.assertIsNone(self.store.get_session("user-b", "legacy-thread"))
+
+    def test_claim_legacy_include_anonymous_transfers_messages_and_summary(self):
+        self.store.record_message("legacy", "t-legacy", "旧会话")
+        self.store.record_answer("legacy", "t-legacy", "旧回答正文")
+        self.store.record_message("anon-uid", "t-anon", "旧匿名会话")
+        self.store.record_answer("anon-uid", "t-anon", "匿名回答正文")
+        self.store.save_summary("anon-uid", "t-anon", "旧摘要", covered_count=2)
+
+        claimed = self.store.claim_legacy("account-1", include_anonymous=True)
+        self.assertEqual(claimed, 2)
+        self.assertEqual(
+            {s["thread_id"] for s in self.store.list_sessions("account-1")},
+            {"t-legacy", "t-anon"},
+        )
+        self.assertEqual(
+            [s["thread_id"] for s in self.store.list_sessions("account-1", query="匿名回答正文")],
+            ["t-anon"],
+        )
+        self.assertIsNotNone(self.store.get_summary("account-1", "t-anon"))
+        # 一次性：第二次调用不再迁移
+        self.assertEqual(
+            self.store.claim_legacy("account-2", include_anonymous=True), 0
+        )
+        self.assertEqual(self.store.list_sessions("account-2"), [])
+
+    def test_standalone_claim_and_merge_guest_sessions(self):
+        self.store.record_message("guest-1", "t-guest", "游客会话")
+        self.store.record_answer("guest-1", "t-guest", "游客回答正文")
+        self.store.save_summary("guest-1", "t-guest", "游客摘要", covered_count=1)
+
+        moved = merge_guest_sessions(self.db_path, "guest-1", "account-1")
+        self.assertEqual(moved, 1)
+        self.assertEqual(
+            [s["thread_id"] for s in self.store.list_sessions("account-1", query="游客回答正文")],
+            ["t-guest"],
+        )
+        self.assertIsNotNone(self.store.get_summary("account-1", "t-guest"))
+        self.assertEqual(self.store.list_sessions("guest-1"), [])
+
+        # 无冲突时整条会话连同索引与摘要一起迁移
+        self.store.record_message("guest-1", "t-move", "待迁移会话")
+        self.store.record_answer("guest-1", "t-move", "待迁移回答")
+        self.store.save_summary("guest-1", "t-move", "待迁移摘要", covered_count=1)
+        moved = merge_guest_sessions(self.db_path, "guest-1", "account-1")
+        self.assertEqual(moved, 1)
+        self.assertEqual(
+            [s["thread_id"] for s in self.store.list_sessions("account-1", query="待迁移回答")],
+            ["t-move"],
+        )
+        self.assertIsNotNone(self.store.get_summary("account-1", "t-move"))
+        self.assertEqual(
+            self.store.list_sessions("guest-1", query="待迁移回答"), []
+        )
+
+        # 独立函数一次继承全部非目标数据（含匿名历史），不存在旧库也能安全返回 0
+        other_db = self.make_temp_dir() / "other.db"
+        other_store = SessionStore(other_db)
+        other_store.record_message("anon-old", "t-old", "旧匿名会话")
+        self.assertEqual(
+            claim_legacy_sessions(other_db, "account-1", include_anonymous=True), 1
+        )
+        self.assertIsNotNone(other_store.get_session("account-1", "t-old"))
+        self.assertEqual(
+            claim_legacy_sessions(
+                self.make_temp_dir() / "missing.db",
+                "account-1",
+                include_anonymous=True,
+            ),
+            0,
+        )
 
     def test_record_message_ownership(self):
         session = self.store.record_message("u1", "t1", "  第一条   提问  ")

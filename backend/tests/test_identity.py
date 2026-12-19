@@ -19,11 +19,10 @@ from shared.identity import (
 )
 
 
-def _build_app(claim_legacy=None, cookie_secure: bool | None = False) -> FastAPI:
+def _build_app(cookie_secure: bool | None = False) -> FastAPI:
     app = FastAPI()
     app.add_middleware(
         IdentityMiddleware,
-        claim_legacy=claim_legacy,
         cookie_secure=cookie_secure,
     )
     add_cors_middleware(app)
@@ -50,7 +49,10 @@ class IdentityMiddlewareTests(unittest.TestCase):
         client = TestClient(_build_app())
         response = client.get("/api/v1/identity")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"ok": True})
+        self.assertEqual(
+            response.json(),
+            {"ok": True, "authenticated": False, "user": None},
+        )
         header = response.headers["set-cookie"]
         value = _cookie_value(response)
         self.assertEqual(str(uuid.UUID(value)), value)
@@ -88,32 +90,12 @@ class IdentityMiddlewareTests(unittest.TestCase):
         response = client.get("/api/v1/identity")
         self.assertIn("Secure", response.headers["set-cookie"])
 
-    def test_claim_legacy_called_once_per_middleware(self):
-        claimed: list[str] = []
-
-        def claim(user_id: str) -> int:
-            claimed.append(user_id)
-            return 2
-
-        app = _build_app(claim_legacy=claim)
-        with TestClient(app) as client_a, TestClient(app) as client_b:
-            first = client_a.get("/whoami").json()["user_id"]
-            second = client_b.get("/whoami").json()["user_id"]
-        self.assertEqual(len(claimed), 1)
-        self.assertEqual(claimed[0], first)
-        self.assertNotEqual(first, second)
-
-    def test_claim_legacy_failure_does_not_block_request(self):
-        attempts = {"count": 0}
-
-        def claim(user_id: str) -> int:
-            attempts["count"] += 1
-            raise RuntimeError("db down")
-
-        client = TestClient(_build_app(claim_legacy=claim))
-        response = client.get("/whoami")
+    def test_anonymous_visitor_does_not_claim_legacy_data(self):
+        # 旧数据继承已移到首个注册账号，匿名访问不再触发任何 claim 回调
+        client = TestClient(_build_app())
+        response = client.get("/api/v1/identity")
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(attempts["count"], 1)
+        self.assertFalse(response.json()["authenticated"])
 
     def test_normalize_user_id(self):
         uid = str(uuid.uuid4())

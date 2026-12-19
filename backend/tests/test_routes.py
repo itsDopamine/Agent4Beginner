@@ -24,9 +24,7 @@ def _cookie(uid: str) -> dict[str, str]:
 
 def _build_app(chat_router, store: SessionStore) -> FastAPI:
     app = FastAPI()
-    app.add_middleware(
-        IdentityMiddleware, claim_legacy=store.claim_legacy, cookie_secure=False
-    )
+    app.add_middleware(IdentityMiddleware, cookie_secure=False)
     add_cors_middleware(app)
     app.include_router(identity_router, prefix="/api/v1")
     app.include_router(chat_router, prefix="/api/v1")
@@ -95,7 +93,10 @@ class GenshinChatRouteTests(TempDirMixin, unittest.TestCase):
     def test_identity_issues_cookie_for_missing_cookie(self):
         response = self.client.get("/api/v1/identity", headers=_cookie(self.uid_a))
         self.assertEqual(response.status_code, 200)
-        self.assertEqual(response.json(), {"ok": True})
+        self.assertEqual(
+            response.json(),
+            {"ok": True, "authenticated": False, "user": None},
+        )
         # 未带 Cookie 时首次访问签发新身份
         fresh = self.client.get("/api/v1/identity")
         self.assertIn(COOKIE_NAME, fresh.headers.get("set-cookie", ""))
@@ -179,14 +180,14 @@ class GenshinChatRouteTests(TempDirMixin, unittest.TestCase):
             404,
         )
 
-    def test_legacy_session_claimed_by_first_visitor_only(self):
+    def test_legacy_session_is_not_claimed_by_anonymous_visitor(self):
         self.store.record_message("legacy", "old-thread", "旧会话")
         first = self.client.get("/api/v1/chat/sessions", headers=_cookie(self.uid_a))
-        self.assertEqual(
-            [s["thread_id"] for s in first.json()["sessions"]], ["old-thread"]
-        )
+        self.assertEqual(first.json()["sessions"], [])
         second = self.client.get("/api/v1/chat/sessions", headers=_cookie(self.uid_b))
         self.assertEqual(second.json()["sessions"], [])
+        # 旧数据仍在 legacy 名下，等待首个注册账号继承
+        self.assertIsNotNone(self.store.get_session("legacy", "old-thread"))
 
     def test_validation_and_sse_event_stream(self):
         self.store.record_message(self.uid_a, "t-a", "初始问题")
@@ -394,6 +395,10 @@ class RouteExposureTests(unittest.TestCase):
 
         paths = genshin_main.app.openapi()["paths"]
         self.assertIn("/api/v1/identity", paths)
+        self.assertIn("/api/v1/auth/register", paths)
+        self.assertIn("/api/v1/auth/login", paths)
+        self.assertIn("/api/v1/auth/logout", paths)
+        self.assertIn("/api/v1/auth/me", paths)
         self.assertIn("/api/v1/chat/stream/events", paths)
         self.assertIn("/api/v1/rag/status", paths)
         self.assertNotIn("/api/v1/images", paths)
@@ -403,6 +408,8 @@ class RouteExposureTests(unittest.TestCase):
 
         paths = chef_main.app.openapi()["paths"]
         self.assertIn("/api/v1/identity", paths)
+        self.assertIn("/api/v1/auth/register", paths)
+        self.assertIn("/api/v1/auth/login", paths)
         self.assertIn("/api/v1/images", paths)
         self.assertIn("/api/v1/chat/stream", paths)
 
