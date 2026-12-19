@@ -6,10 +6,10 @@ from pydantic import BaseModel, Field
 
 
 class ChatRequest(BaseModel):
-    message: str
-    image_url: Optional[str] = None
+    message: str = ""
     thread_id: str
     model: Optional[str] = None
+    regenerate: bool = False
 
 
 class ModelOption(BaseModel):
