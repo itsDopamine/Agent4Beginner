@@ -1,0 +1,1356 @@
+{
+  "source": "BailianClient.list_free_tier_quotas(valid_only=True) / freeTrial.queryFreeTierQuota",
+  "fetched_at": "2026-12-18",
+  "note": "本地 FastAPI /api/v1/models 只是该来源按 EXPOSED_TYPES/PREFERRED_MODELS/RESULT_LIMIT 筛选后的 5 个展示模型；本文件为完整有效额度来源列表",
+  "count": 134,
+  "type_counts": {
+    "Text": 28,
+    "-": 4,
+    "Audio": 69,
+    "Vision": 18,
+    "Multimodal": 5,
+    "Embedding": 10
+  },
+  "models": [
+    {
+      "model": "qwen4-max",
+      "type": "Text",
+      "remaining": 918740.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 8.1,
+      "remaining_percent": 91.9
+    },
+    {
+      "model": "qwen3.7-plus",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-realtime-flash",
+      "type": "-",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "paraformer-v2",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhida-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhishu-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "happyhorse-1.1-i2v",
+      "type": "Vision",
+      "remaining": 10.0,
+      "total": 10.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-eva-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-mt-flash",
+      "type": "Text",
+      "remaining": 999345.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.1,
+      "remaining_percent": 99.9
+    },
+    {
+      "model": "paraformer-realtime-8k-v2",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.8-omni-flash-realtime",
+      "type": "Multimodal",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "tongyi-embedding-vision-flash",
+      "type": "Embedding",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-tts-plus",
+      "type": "Audio",
+      "remaining": 10000.0,
+      "total": 10000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiye-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-indah-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-cindy-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.7-text-rerank",
+      "type": "Embedding",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiying-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "paraformer-realtime-v2",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-perla-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "z-image-turbo",
+      "type": "Vision",
+      "remaining": 100.0,
+      "total": 100.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.5-35b-a3b",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhilun-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhimao-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "deepseek-v4.1-flash-1214",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1805126400000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-asr-flash-filetrans",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-asr-flash",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 1811433600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-mt-image",
+      "type": "Vision",
+      "remaining": 100.0,
+      "total": 100.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "gui-plus",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhixiao-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhimo-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "happyhorse-1.0-video-edit",
+      "type": "Vision",
+      "remaining": 10.0,
+      "total": 10.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "happyhorse-1.1-r2v",
+      "type": "Vision",
+      "remaining": 10.0,
+      "total": 10.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-betty-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.7-text-embedding",
+      "type": "Embedding",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiru-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-tts-flash",
+      "type": "Audio",
+      "remaining": 10000.0,
+      "total": 10000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "paraformer-8k-v2",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.5-omni-plus",
+      "type": "Multimodal",
+      "remaining": 695363.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 30.5,
+      "remaining_percent": 69.5
+    },
+    {
+      "model": "qwen-audio-3.1-asr-flash-message",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "tongyi-xiaomi-analysis-flash",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiqi-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "MiniMax-M2.5",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-captioner",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-plus-character",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-flash-character",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhifei-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "fun-asr-flash-8k-realtime",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-image-3.0",
+      "type": "Vision",
+      "remaining": 10.0,
+      "total": 10.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.8-omni-flash",
+      "type": "Multimodal",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-livetranslate-flash",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-camila-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-mt-image-2.0",
+      "type": "Vision",
+      "remaining": 100.0,
+      "total": 100.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-asr-flash-filetrans",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhijing-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-image-2.1-pro",
+      "type": "Vision",
+      "remaining": 10.0,
+      "total": 10.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-cally-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-asr-flash",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-vl-ocr",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-tts-flash",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhimiao-emo-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhishuo-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "fun-asr-flash-2026-06-15",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-realtime-plus",
+      "type": "-",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhide-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-tts-flash-realtime",
+      "type": "Audio",
+      "remaining": 10000.0,
+      "total": 10000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "tongyi-intent-detect-v3",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-voice-enrollment",
+      "type": "Audio",
+      "remaining": 1000.0,
+      "total": 1000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "decision-model",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiyue-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-beth-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-asr-flash-streaming",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "glm-5.4",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1804176000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-understanding",
+      "type": "-",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1804435200000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "wanx-sketch-to-image-lite",
+      "type": "Vision",
+      "remaining": 500.0,
+      "total": 500.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiya-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "deepseek-v4-pro-0813",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "glm-5.3",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.8-livetranslate-flash-realtime",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "text-embedding-v4",
+      "type": "Embedding",
+      "remaining": 907767.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 9.2,
+      "remaining_percent": 90.8
+    },
+    {
+      "model": "qwen-image-2.1-turbo",
+      "type": "Vision",
+      "remaining": 10.0,
+      "total": 10.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhistella-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "tongyi-xiaomi-analysis-pro",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.8-27b",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhihao-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "videoretalk",
+      "type": "Vision",
+      "remaining": 1800.0,
+      "total": 1800.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhichu-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "wanx-style-repaint-v1",
+      "type": "Vision",
+      "remaining": 500.0,
+      "total": 500.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-live",
+      "type": "-",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.7-text-embedding-flash",
+      "type": "Embedding",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-rerank",
+      "type": "Embedding",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.8-flash",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "fun-asr",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.5-omni-plus-realtime",
+      "type": "Multimodal",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhigui-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.8-2.4t-a95b",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhinan-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "text-embedding-async-v2",
+      "type": "Embedding",
+      "remaining": 20000000.0,
+      "total": 20000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-mt-uni",
+      "type": "Multimodal",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-mt-lite",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiming-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "happyhorse-1.1-t2v",
+      "type": "Vision",
+      "remaining": 10.0,
+      "total": 10.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-brian-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-audio-3.1-tts-next",
+      "type": "Audio",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-image-3.0-pro",
+      "type": "Vision",
+      "remaining": 10.0,
+      "total": 10.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-vl-plus",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-donna-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-vl-rerank",
+      "type": "Embedding",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-hanna-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-vl-embedding",
+      "type": "Embedding",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "kimi-k3.1-pro",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen-mt-plus",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiting-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "tongyi-embedding-vision-plus",
+      "type": "Embedding",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiyuan-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhixiang-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3-asr-flash-realtime",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhijia-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "video-style-transform",
+      "type": "Vision",
+      "remaining": 600.0,
+      "total": 600.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-clara-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "deepseek-v4.1-flash",
+      "type": "Text",
+      "remaining": 970952.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 2.9,
+      "remaining_percent": 97.1
+    },
+    {
+      "model": "sambert-waan-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.5-ocr",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "fun-asr-realtime",
+      "type": "Audio",
+      "remaining": 36000.0,
+      "total": 36000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhiwei-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen4-35b-a3b",
+      "type": "Text",
+      "remaining": 1000000.0,
+      "total": 1000000.0,
+      "expires_at": 1804176000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "cosyvoice-v3.5-plus",
+      "type": "Audio",
+      "remaining": 10000.0,
+      "total": 10000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "qwen3.8-max",
+      "type": "Text",
+      "remaining": 341103.0,
+      "total": 1000000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 65.9,
+      "remaining_percent": 34.1
+    },
+    {
+      "model": "sambert-zhiqian-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "sambert-zhina-v1",
+      "type": "Audio",
+      "remaining": 30000.0,
+      "total": 30000.0,
+      "expires_at": 4070880000000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "cosyvoice-v3.5-flash",
+      "type": "Audio",
+      "remaining": 10000.0,
+      "total": 10000.0,
+      "expires_at": 1803657600000,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "wanx-virtualmodel",
+      "type": "Vision",
+      "remaining": 500.0,
+      "total": 500.0,
+      "expires_at": 1803657411664,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "wanx-x-painting",
+      "type": "Vision",
+      "remaining": 500.0,
+      "total": 500.0,
+      "expires_at": 1803657411709,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    },
+    {
+      "model": "wanx-poster-generation-v1",
+      "type": "Vision",
+      "remaining": 500.0,
+      "total": 500.0,
+      "expires_at": 1803657411834,
+      "status": "VALID",
+      "usage_percent": 0.0,
+      "remaining_percent": 100.0
+    }
+  ]
+}

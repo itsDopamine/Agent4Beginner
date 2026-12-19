@@ -94,7 +94,7 @@ frontend/
    - 接口：启动 8001 后 `curl --noproxy '*' http://127.0.0.1:8001/api/v1/models`，以及 `http://127.0.0.1:8001/api/v1/chat/messages?thread_id=smoke`
    - 前端：`npx tsc --noEmit` + `npm run build`
    - 端到端：起 8001，浏览器打开 `/`，确认页面渲染、网络请求 200、无 console 报错。
-5. **提交**：`<type>: <中文描述>`，`type` 取 `feat / fix / refactor / build / docs / chore`。一次提交只做一件事。
+5. **提交**：**必须经用户明确确认后才能提交**；未确认时只把改动留在工作区并向用户说明。确认后按 `<type>: <中文描述>` 提交，`type` 取 `feat / fix / refactor / build / docs / chore`。一次提交只做一件事。
 6. **同步文档**：启动方式、目录职责、接口或已知限制发生变化时，同时更新 `README.md` 与 `AGENTS.md`，避免下一位 Agent 按旧命令操作。
 
 ## 编码约定
@@ -108,6 +108,7 @@ frontend/
 
 ## 禁止事项
 
+- **未经用户明确确认，禁止私自提交或改动 Git 历史**：不得自行执行 `git commit`、`git merge`、`git tag`、`git push`、`git reset` 等操作；完成改动后停在未提交状态，等用户确认再提交。
 - 不提交 `.env`、`node_modules/`、`.next/`、`out/`、`.venv/`、`*.db`、`__pycache__/`。
 - 不在 `dev-back` / `dev-front` 上单独升版本号或打 tag；版本号只从 `master` 同步下来。
 - 不新增或恢复 `backend/src/app/static` 构建产物；不要恢复「build 后复制」的老流程。

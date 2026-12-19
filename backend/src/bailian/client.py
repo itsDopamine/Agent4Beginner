@@ -134,8 +134,8 @@ class BailianClient:
     Args:
         api_key: 模型 API Key，默认取 DASHSCOPE_API_KEY。
         base_url: 模型 API 域名，默认取 DASHSCOPE_BASE_URL。
-        console_token: 控制台 token；省略时按 BAILIAN_CONSOLE_TOKEN、CLI 登录态、
-            AK/SK 的顺序尝试获取。
+        console_token: 控制台 token；省略时按 BAILIAN_CONSOLE_TOKEN、CLI OAuth
+            会话、CLI 旧登录态、AK/SK 的顺序尝试获取。
         access_key_id / access_key_secret: 用于换取控制台 token 的阿里云 AK/SK，
             默认取 BAILIAN_ACCESS_KEY_ID/SECRET，再回退 OSS_ACCESS_KEY_ID/SECRET。
         cli_config_dir: 百炼 CLI 配置目录，默认 ~/.bailian。
@@ -254,11 +254,47 @@ class BailianClient:
             raise RuntimeError(f"换取控制台 token 失败: {denied.get('AuthAction') or payload}")
         return token
 
+    def _oauth_console_token(self, login: dict) -> str:
+        """读取新版 CLI OAuth 登录写入的控制台 token。
+
+        OAuth 会话存放在 oauth/<session_ref>.json，config.json 的 access_token
+        可能是上一次登录遗留的旧值，因此优先使用会话中的 token。
+        """
+        oauth = login.get("aliyun_oauth") or {}
+        ref = oauth.get("session_ref")
+        if not ref:
+            return ""
+        path = os.path.join(self.cli_config_dir, "oauth", f"{ref}.json")
+        if not os.path.isfile(path):
+            return ""
+        try:
+            with open(path, encoding="utf-8") as file:
+                session = json.load(file).get("session") or {}
+        except (OSError, ValueError):
+            return ""
+
+        region = oauth.get("console_region") or login.get("console_region") or self.region
+        site = login.get("console_site") or "domestic"
+        fallback = ""
+        for key, value in (session.get("consoleTokens") or {}).items():
+            token = value.get("token") if isinstance(value, dict) else None
+            if not token:
+                continue
+            fallback = fallback or token
+            try:
+                entry = json.loads(key)
+            except (TypeError, ValueError):
+                continue
+            if len(entry) >= 2 and entry[0] == region and entry[1] == site:
+                return token
+        return fallback
+
     def _resolve_console_token(self) -> str:
         login = self._cli_login()
         return (
             self.console_token
             or os.getenv("BAILIAN_CONSOLE_TOKEN", "")
+            or self._oauth_console_token(login)
             or login.get("access_token", "")
             or self._exchange_token()
         )
