@@ -27,16 +27,21 @@ export interface Message {
     timestamp: number;
     loading?: boolean;
     streaming?: boolean;
+    stopped?: boolean;
     thinking?: string;
     steps?: ProcessStep[];
     usage?: MessageUsage;
 }
 
-export type ProcessStepStatus = "running" | "done" | "error";
+export type ProcessStepStatus = "running" | "done" | "error" | "cancelled";
 
 export interface ProcessSource {
     source: string;
     location?: string;
+    snippet?: string;
+    url?: string;
+    docType?: string;
+    page?: number;
 }
 
 // Agent 工具调用步骤（对应后端 tool_start / tool_end 事件）
@@ -81,6 +86,16 @@ export interface ChatSession {
     title: string;
     preview: string;
     updatedAt: number;
+    createdAt?: number;
+}
+
+// 对话请求参数（旧版文本流与原神事件流共用字段）
+export interface ChatRequest {
+    message: string;
+    thread_id?: string;
+    model?: string;
+    image_url?: string;
+    regenerate?: boolean;
 }
 
 // 每个 Agent 的展示文案、接口地址与当前会话键
@@ -98,7 +113,7 @@ export interface AgentConfig {
     emptyCopy: string;
     steps: [string, string, string];
     placeholder: string;
-    uploadLabel: string;
+    uploadLabel?: string;
     conversationLabel: string;
     newChatLabel: string;
     typingLabel: string;

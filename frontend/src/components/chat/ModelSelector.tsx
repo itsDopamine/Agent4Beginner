@@ -31,11 +31,11 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
         toastTimer.current = setTimeout(() => setToast(""), 3200);
     };
 
-    const loadModels = useCallback(async () => {
+    const loadModels = useCallback(async (refresh = false) => {
         setLoading(true);
         setError("");
         try {
-            const data = await getModels(agent);
+            const data = await getModels(agent, refresh);
             setModels(data);
             if (!value && data.length > 0) {
                 onChange(data[0].model);
@@ -77,7 +77,7 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
         if (disabled) return;
         const next = !open;
         setOpen(next);
-        if (next) void loadModels();
+        if (next) void loadModels(false);
     };
 
     return (
@@ -111,7 +111,7 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
                         <button
                             type="button"
                             className="model-menu__refresh"
-                            onClick={() => void loadModels()}
+                            onClick={() => void loadModels(true)}
                             disabled={loading}
                             aria-label="刷新模型额度"
                         >

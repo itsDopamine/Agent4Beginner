@@ -3,11 +3,12 @@
  */
 import type {
     AgentKey,
+    ChatRequest,
     MessageUsage,
     ProcessSource,
     ProcessStepStatus,
 } from "@/types/chat";
-import {getAgentBase} from "@/config/agents";
+import {apiFetch, isAbortError, readStreamChunk, toReadableError} from "@/services/http";
 import {asRecord, parseSseFrame} from "@/services/sse";
 
 export interface ToolStartEvent {
@@ -35,6 +36,14 @@ export interface ChatEventHandlers {
     onError?: (error: Error) => void;
 }
 
+export interface StreamChatEventsOptions {
+    threadId?: string;
+    model?: string;
+    agent?: AgentKey;
+    regenerate?: boolean;
+    signal?: AbortSignal;
+}
+
 function toTokenCount(value: unknown): number {
     return typeof value === "number" && Number.isFinite(value) && value > 0
         ? Math.round(value)
@@ -47,9 +56,23 @@ function parseSources(value: unknown): ProcessSource[] {
     for (const item of value) {
         const record = asRecord(item);
         if (typeof record.source !== "string" || !record.source) continue;
+        const docType =
+            typeof record.doc_type === "string"
+                ? record.doc_type
+                : typeof record.docType === "string"
+                  ? record.docType
+                  : undefined;
+        const page =
+            typeof record.page === "number" && Number.isFinite(record.page) && record.page > 0
+                ? Math.round(record.page)
+                : undefined;
         sources.push({
             source: record.source,
             location: typeof record.location === "string" ? record.location : undefined,
+            snippet: typeof record.snippet === "string" ? record.snippet : undefined,
+            url: typeof record.url === "string" ? record.url : undefined,
+            docType,
+            page,
         });
     }
     return sources;
@@ -108,11 +131,9 @@ function dispatchEvent(
 export async function streamChatEvents(
     message: string,
     handlers: ChatEventHandlers,
-    image_url?: string,
-    threadId?: string,
-    model?: string,
-    agent: AgentKey = "genshin"
+    options: StreamChatEventsOptions = {}
 ): Promise<void> {
+    const {threadId, model, agent = "genshin", regenerate = false, signal} = options;
     let finished = false;
 
     const handleFrame = (frame: string) => {
@@ -124,20 +145,19 @@ export async function streamChatEvents(
     };
 
     try {
-        const response = await fetch(`${getAgentBase(agent)}/api/v1/chat/stream/events`, {
-            method: "POST",
-            body: JSON.stringify({
-                message,
-                image_url,
-                thread_id: threadId,
-                ...(model ? {model} : {}),
-            }),
-            headers: {"Content-Type": "application/json"},
-        });
+        // 原神侧只携带文本字段；重新生成时 message 传空串，由后端读取最后一条用户提问
+        const body: ChatRequest = {
+            message: regenerate ? "" : message,
+            thread_id: threadId,
+            ...(model ? {model} : {}),
+            ...(regenerate ? {regenerate: true} : {}),
+        };
 
-        if (!response.ok) {
-            throw new Error("请求失败");
-        }
+        const response = await apiFetch(agent, "/api/v1/chat/stream/events", {
+            method: "POST",
+            body: JSON.stringify(body),
+            signal,
+        });
 
         const reader = response.body?.getReader();
         if (!reader) {
@@ -149,8 +169,9 @@ export async function streamChatEvents(
         const boundary = /\r?\n\r?\n/;
 
         while (true) {
-            const {done, value} = await reader.read();
+            const {done, value} = await readStreamChunk(reader, signal);
             if (done) break;
+            if (!value) continue;
             buffer += decoder.decode(value, {stream: true});
             let match: RegExpExecArray | null;
             while ((match = boundary.exec(buffer)) !== null) {
@@ -170,6 +191,8 @@ export async function streamChatEvents(
             handlers.onDone?.();
         }
     } catch (error) {
-        handlers.onError?.(error as Error);
+        // 用户主动停止不回调错误；网络异常/空闲超时仍交给错误路径
+        if (signal?.aborted || isAbortError(error)) return;
+        handlers.onError?.(toReadableError(error));
     }
 }

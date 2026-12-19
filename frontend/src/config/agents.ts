@@ -51,7 +51,6 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
         emptyCopy: "问一个关于提瓦特历史、人物或剧情的问题，我会优先依据本地资料库作答并标注来源。",
         steps: ["提出考据问题", "检索至冬史料与设定集", "给出带来源的回答"],
         placeholder: "问问提瓦特的历史、人物或剧情…",
-        uploadLabel: "上传参考资料图片",
         conversationLabel: "这段考据",
         newChatLabel: "新的问题",
         typingLabel: "正在翻阅史料…",
