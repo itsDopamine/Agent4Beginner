@@ -1,0 +1,160 @@
+"use client";
+
+/**
+ * 聊天输入组件：多行输入、图片选择与模型选择。
+ */
+import {useEffect, useRef, useState} from "react";
+import type {KeyboardEvent} from "react";
+import Image from "next/image";
+import {ArrowUp, Image as ImageIcon, X} from "lucide-react";
+import {ModelSelector} from "@/components/chat/ModelSelector";
+
+interface ChatInputProps {
+    onSend: (text: string, file?: File) => void;
+    disabled?: boolean;
+    selectedModel: string;
+    onModelChange: (model: string) => void;
+    agent?: "chef" | "genshin";
+    placeholder?: string;
+    uploadLabel?: string;
+}
+
+export function ChatInput({
+    onSend,
+    disabled,
+    selectedModel,
+    onModelChange,
+    agent = "chef",
+    placeholder = "说说食材，或拍照…",
+    uploadLabel = "上传食材图片",
+}: ChatInputProps) {
+    const [text, setText] = useState("");
+    const [file, setFile] = useState<File | undefined>();
+    const [previewUrl, setPreviewUrl] = useState<string>();
+    const fileInputRef = useRef<HTMLInputElement>(null);
+    const textareaRef = useRef<HTMLTextAreaElement>(null);
+
+    useEffect(() => {
+        return () => {
+            if (previewUrl) URL.revokeObjectURL(previewUrl);
+        };
+    }, [previewUrl]);
+
+    // 输入内容变化时自动增高，超过上限后内部滚动。
+    useEffect(() => {
+        const textarea = textareaRef.current;
+        if (!textarea) return;
+        textarea.style.height = "auto";
+        textarea.style.height = `${Math.min(textarea.scrollHeight, 168)}px`;
+    }, [text]);
+
+    const resetFile = () => {
+        setFile(undefined);
+        setPreviewUrl(undefined);
+        if (fileInputRef.current) {
+            fileInputRef.current.value = "";
+        }
+    };
+
+    const handleSend = () => {
+        if (disabled || (!text.trim() && !file)) return;
+        onSend(text.trim(), file);
+        setText("");
+        resetFile();
+    };
+
+    const handleKeyDown = (event: KeyboardEvent<HTMLTextAreaElement>) => {
+        if (event.key === "Enter" && !event.shiftKey) {
+            event.preventDefault();
+            handleSend();
+        }
+    };
+
+    const handleFileChange = (event: React.ChangeEvent<HTMLInputElement>) => {
+        const selectedFile = event.target.files?.[0];
+        if (selectedFile && selectedFile.type.startsWith("image/")) {
+            setFile(selectedFile);
+            setPreviewUrl(URL.createObjectURL(selectedFile));
+        }
+    };
+
+    return (
+        <div className="composer">
+            {file && previewUrl && (
+                <div className="composer__preview">
+                    <div className="composer__thumb">
+                        <Image
+                            src={previewUrl}
+                            alt={`待上传的图片（${uploadLabel}）`}
+                            width={68}
+                            height={68}
+                        />
+                        <button
+                            type="button"
+                            onClick={resetFile}
+                            className="composer__remove"
+                            aria-label="移除图片"
+                        >
+                            <X size={12}/>
+                        </button>
+                    </div>
+                </div>
+            )}
+
+            <div className="composer__box">
+                <textarea
+                    ref={textareaRef}
+                    value={text}
+                    onChange={(event) => setText(event.target.value)}
+                    onKeyDown={handleKeyDown}
+                    placeholder={placeholder}
+                    className="composer__input"
+                    rows={1}
+                    disabled={disabled}
+                    aria-label={placeholder}
+                />
+                <div className="composer__toolbar">
+                    <div className="composer__tools">
+                        <button
+                            type="button"
+                            onClick={() => fileInputRef.current?.click()}
+                            className="tool-button"
+                            aria-label={uploadLabel}
+                            title={uploadLabel}
+                            disabled={disabled}
+                        >
+                            <ImageIcon size={18} strokeWidth={1.8}/>
+                        </button>
+                        <input
+                            type="file"
+                            ref={fileInputRef}
+                            onChange={handleFileChange}
+                            accept="image/*"
+                            className="hidden"
+                            disabled={disabled}
+                        />
+                        <ModelSelector
+                            key={agent}
+                            value={selectedModel}
+                            onChange={onModelChange}
+                            disabled={disabled}
+                            agent={agent}
+                        />
+                    </div>
+                    <div className="composer__actions">
+                        <span className="composer__hint">Enter 发送 · Shift + Enter 换行</span>
+                        <button
+                            type="button"
+                            onClick={handleSend}
+                            disabled={disabled || (!text.trim() && !file)}
+                            className="send-button"
+                            aria-label="发送"
+                        >
+                            <ArrowUp size={18} strokeWidth={2}/>
+                        </button>
+                    </div>
+                </div>
+            </div>
+        </div>
+    );
+}
