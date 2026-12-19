@@ -8,12 +8,14 @@ import {
     Brain,
     ChevronDown,
     CircleAlert,
+    CircleMinus,
     Database,
     Globe,
     Loader2,
     Search,
     Sparkles,
 } from "lucide-react";
+import {SourceItem} from "@/components/chat/SourceItem";
 import {formatDuration} from "@/utils/format";
 import type {Message, ProcessStep} from "@/types/chat";
 
@@ -25,6 +27,7 @@ const TOOL_LABELS: Record<string, string> = {
 function StepIcon({step}: {step: ProcessStep}) {
     if (step.status === "running") return <Loader2 size={13} className="animate-spin"/>;
     if (step.status === "error") return <CircleAlert size={13}/>;
+    if (step.status === "cancelled") return <CircleMinus size={13}/>;
     if (step.name === "retrieve_lore") return <Database size={13}/>;
     if (step.name === "web_search") return <Globe size={13}/>;
     return <Search size={13}/>;
@@ -89,6 +92,8 @@ export function ProcessPanel({message}: ProcessPanelProps) {
                                             )}
                                             {step.status === "running" ? (
                                                 <span className="process-step__duration">进行中</span>
+                                            ) : step.status === "cancelled" ? (
+                                                <span className="process-step__duration">已取消</span>
                                             ) : (
                                                 typeof step.durationMs === "number" &&
                                                 step.durationMs > 0 && (
@@ -104,19 +109,10 @@ export function ProcessPanel({message}: ProcessPanelProps) {
                                         {step.sources && step.sources.length > 0 && (
                                             <ul className="source-list">
                                                 {step.sources.map((source, sourceIndex) => (
-                                                    <li
+                                                    <SourceItem
                                                         key={`${source.source}-${source.location ?? ""}-${sourceIndex}`}
-                                                        className="source-item"
-                                                    >
-                                                        <span className="source-item__name">
-                                                            {source.source}
-                                                        </span>
-                                                        {source.location && (
-                                                            <span className="source-item__location">
-                                                                {source.location}
-                                                            </span>
-                                                        )}
-                                                    </li>
+                                                        source={source}
+                                                    />
                                                 ))}
                                             </ul>
                                         )}
