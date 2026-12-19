@@ -4,6 +4,8 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import dynamic from "next/dynamic";
 import {ArrowDown, Loader2} from "lucide-react";
 import {ChatInput} from "@/components/chat/ChatInput";
+import {AuthDialog} from "@/components/auth/AuthDialog";
+import type {AuthMode} from "@/components/auth/AuthDialog";
 import {EmptyState} from "@/components/layout/EmptyState";
 import {AppSidebar} from "@/components/layout/AppSidebar";
 import {WorkspaceHeader} from "@/components/layout/WorkspaceHeader";
@@ -39,6 +41,9 @@ export function HomeClient() {
         loadingHistory,
         selectedModel,
         threadId,
+        account,
+        authReady,
+        authBusy,
         setSelectedModel,
         setSessionQuery,
         handleSend,
@@ -48,6 +53,9 @@ export function HomeClient() {
         handleRenameSession,
         handleRegenerate,
         stopGeneration,
+        handleLogin,
+        handleRegister,
+        handleLogout,
     } = useChat();
 
     const config = agents[activeAgent];
@@ -57,9 +65,17 @@ export function HomeClient() {
     const lastScrollTopRef = useRef(0);
     const [isNearBottom, setIsNearBottom] = useState(true);
     const [sidebarOpen, setSidebarOpen] = useState(false);
+    const [authOpen, setAuthOpen] = useState(false);
+    const [authMode, setAuthMode] = useState<AuthMode>("login");
     const headerTitle = activeTitle || config.newChatLabel;
 
     const closeSidebar = useCallback(() => setSidebarOpen(false), []);
+    const openAuth = useCallback((mode: AuthMode) => {
+        setSidebarOpen(false);
+        setAuthMode(mode);
+        setAuthOpen(true);
+    }, []);
+    const closeAuth = useCallback(() => setAuthOpen(false), []);
 
     const scrollToBottom = useCallback((smooth = false) => {
         const element = scrollRef.current;
@@ -182,6 +198,9 @@ export function HomeClient() {
                 activeThreadId={threadId}
                 processing={processing}
                 open={sidebarOpen}
+                account={account}
+                authReady={authReady}
+                authBusy={authBusy}
                 onSelectAgent={handleAgentChange}
                 onSelectSession={handleSelectSessionClick}
                 onNewChat={handleNewChatClick}
@@ -190,6 +209,8 @@ export function HomeClient() {
                     handleRenameSession(activeAgent, targetThreadId, title)
                 }
                 onSessionQueryChange={(query) => setSessionQuery(activeAgent, query)}
+                onOpenAuth={openAuth}
+                onLogout={handleLogout}
                 onClose={closeSidebar}
             />
 
@@ -292,6 +313,17 @@ export function HomeClient() {
                     </div>
                 </div>
             </section>
+
+            {authOpen && (
+                <AuthDialog
+                    mode={authMode}
+                    busy={authBusy}
+                    onModeChange={setAuthMode}
+                    onClose={closeAuth}
+                    onLogin={handleLogin}
+                    onRegister={handleRegister}
+                />
+            )}
         </div>
     );
 }

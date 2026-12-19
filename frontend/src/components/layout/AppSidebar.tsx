@@ -6,11 +6,13 @@
  */
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import type {KeyboardEvent as ReactKeyboardEvent} from "react";
-import {ChefHat, Compass, Pencil, Plus, Search, Trash2, X} from "lucide-react";
+import {ChefHat, Compass, Loader2, LogOut, Pencil, Plus, Search, Trash2, UserRound, X} from "lucide-react";
 import {AGENT_ORDER} from "@/config/agents";
 import {formatSessionTime, sessionGroupOf, startOfToday} from "@/utils/format";
 import type {SessionGroupKey} from "@/utils/format";
+import type {AccountUser, AuthActionResult} from "@/types/auth";
 import type {AgentConfig, AgentKey, ChatSession} from "@/types/chat";
+import type {AuthMode} from "@/components/auth/AuthDialog";
 
 const GROUP_ORDER: SessionGroupKey[] = ["today", "week", "older"];
 const GROUP_LABELS: Record<SessionGroupKey, string> = {
@@ -29,12 +31,17 @@ interface AppSidebarProps {
     activeThreadId: string;
     processing: boolean;
     open: boolean;
+    account: AccountUser | null;
+    authReady: boolean;
+    authBusy: boolean;
     onSelectAgent: (agent: AgentKey) => void;
     onSelectSession: (threadId: string) => void;
     onNewChat: () => void;
     onDeleteSession: (threadId: string) => void;
     onRenameSession: (threadId: string, title: string) => Promise<{ok: boolean; error?: string}>;
     onSessionQueryChange: (query: string) => void;
+    onOpenAuth: (mode: AuthMode) => void;
+    onLogout: () => Promise<AuthActionResult>;
     onClose: () => void;
 }
 
@@ -46,18 +53,24 @@ export function AppSidebar({
     activeThreadId,
     processing,
     open,
+    account,
+    authReady,
+    authBusy,
     onSelectAgent,
     onSelectSession,
     onNewChat,
     onDeleteSession,
     onRenameSession,
     onSessionQueryChange,
+    onOpenAuth,
+    onLogout,
     onClose,
 }: AppSidebarProps) {
     const [query, setQuery] = useState(sessionQuery);
     const [editingId, setEditingId] = useState<string | null>(null);
     const [draftTitle, setDraftTitle] = useState("");
     const [renameError, setRenameError] = useState("");
+    const [accountError, setAccountError] = useState("");
     const editingIdRef = useRef<string | null>(null);
     const editInputRef = useRef<HTMLInputElement>(null);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -84,6 +97,12 @@ export function AppSidebar({
         const timer = setTimeout(() => setRenameError(""), 3200);
         return () => clearTimeout(timer);
     }, [renameError]);
+
+    useEffect(() => {
+        if (!accountError) return;
+        const timer = setTimeout(() => setAccountError(""), 4000);
+        return () => clearTimeout(timer);
+    }, [accountError]);
 
     useEffect(() => {
         if (!editingId) return;
@@ -161,6 +180,14 @@ export function AppSidebar({
             setRenameError(result.error ?? "重命名会话失败");
         }
     }, [draftTitle, onRenameSession, processing, sessions]);
+
+    const handleLogoutClick = useCallback(async () => {
+        setAccountError("");
+        const result = await onLogout();
+        if (!result.ok) {
+            setAccountError(result.error ?? "退出登录失败，请稍后重试。");
+        }
+    }, [onLogout]);
 
     const handleEditKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
         if (event.key === "Enter") {
@@ -369,7 +396,82 @@ export function AppSidebar({
                 )}
             </div>
 
-            <p className="sidebar__footer">历史会话按浏览器身份保存在本地服务</p>
+            <div className="sidebar__account">
+                {!authReady ? (
+                    <div className="sidebar__account-main">
+                        <span className="sidebar__avatar sidebar__avatar--guest" aria-hidden="true">
+                            <Loader2 size={15} className="animate-spin"/>
+                        </span>
+                        <div className="sidebar__account-text">
+                            <p className="sidebar__account-name">正在同步身份…</p>
+                            <p className="sidebar__account-note">稍候即可开始对话</p>
+                        </div>
+                    </div>
+                ) : account ? (
+                    <>
+                        <div className="sidebar__account-main">
+                            <span className="sidebar__avatar" aria-hidden="true">
+                                {Array.from(account.username)[0]?.toUpperCase() ?? "U"}
+                            </span>
+                            <div className="sidebar__account-text">
+                                <p className="sidebar__account-name" title={account.username}>
+                                    {account.username}
+                                </p>
+                                <p className="sidebar__account-note">已登录 · 历史跟随账号</p>
+                            </div>
+                        </div>
+                        <button
+                            type="button"
+                            className="sidebar__account-logout"
+                            onClick={() => void handleLogoutClick()}
+                            disabled={authBusy || processing}
+                            aria-label="退出登录"
+                            title={processing ? "回答生成中，请稍候" : "退出登录"}
+                        >
+                            {authBusy ? (
+                                <Loader2 size={15} className="animate-spin"/>
+                            ) : (
+                                <LogOut size={15} strokeWidth={1.9}/>
+                            )}
+                        </button>
+                    </>
+                ) : (
+                    <>
+                        <div className="sidebar__account-main">
+                            <span className="sidebar__avatar sidebar__avatar--guest" aria-hidden="true">
+                                <UserRound size={15} strokeWidth={1.9}/>
+                            </span>
+                            <div className="sidebar__account-text">
+                                <p className="sidebar__account-name">游客试用中</p>
+                                <p className="sidebar__account-note">登录后同步历史会话</p>
+                            </div>
+                        </div>
+                        <div className="sidebar__account-actions">
+                            <button
+                                type="button"
+                                className="sidebar__auth-btn"
+                                onClick={() => onOpenAuth("login")}
+                                disabled={authBusy || processing}
+                            >
+                                登录
+                            </button>
+                            <button
+                                type="button"
+                                className="sidebar__auth-btn sidebar__auth-btn--primary"
+                                onClick={() => onOpenAuth("register")}
+                                disabled={authBusy || processing}
+                            >
+                                注册
+                            </button>
+                        </div>
+                    </>
+                )}
+                {accountError && (
+                    <p className="sidebar__error sidebar__account-error" role="alert">
+                        {accountError}
+                    </p>
+                )}
+            </div>
         </aside>
     );
 }
