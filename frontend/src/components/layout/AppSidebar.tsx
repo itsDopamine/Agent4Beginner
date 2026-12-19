@@ -8,11 +8,14 @@ import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import type {KeyboardEvent as ReactKeyboardEvent} from "react";
 import {ChefHat, Compass, Loader2, LogOut, Pencil, Plus, Search, Trash2, UserRound, X} from "lucide-react";
 import {AGENT_ORDER} from "@/config/agents";
+import {IconButton} from "@/components/ui/IconButton";
 import {formatSessionTime, sessionGroupOf, startOfToday} from "@/utils/format";
 import type {SessionGroupKey} from "@/utils/format";
 import type {AccountUser, AuthActionResult} from "@/types/auth";
 import type {AgentConfig, AgentKey, ChatSession} from "@/types/chat";
 import type {AuthMode} from "@/components/auth/AuthDialog";
+import styles from "./AppSidebar.module.css";
+import {cx} from "@/utils/classes";
 
 const GROUP_ORDER: SessionGroupKey[] = ["today", "week", "older"];
 const GROUP_LABELS: Record<SessionGroupKey, string> = {
@@ -205,29 +208,28 @@ export function AppSidebar({
     const searching = query.trim().length > 0 || sessionQuery.trim().length > 0;
 
     return (
-        <aside className={`sidebar ${open ? "is-open" : ""}`} aria-label="历史会话">
-            <div className="sidebar__header">
-                <div className="sidebar__brand">
-                    <div className="brand-mark">
+        <aside className={cx(styles, "sidebar", open && "is-open")} aria-label="历史会话">
+            <div className={cx(styles, "sidebar__header")}>
+                <div className={cx(styles, "sidebar__brand")}>
+                    <div className={cx(styles, "brand-mark")}>
                         <BrandIcon size={19} strokeWidth={1.8}/>
                     </div>
-                    <div className="sidebar__brand-text">
-                        <p className="sidebar__eyebrow">{config.eyebrow}</p>
-                        <p className="sidebar__name">{config.name}</p>
+                    <div className={cx(styles, "sidebar__brand-text")}>
+                        <p className={cx(styles, "sidebar__eyebrow")}>{config.eyebrow}</p>
+                        <p className={cx(styles, "sidebar__name")}>{config.name}</p>
                     </div>
                 </div>
-                <button
-                    type="button"
-                    className="icon-button sidebar__close"
+                <IconButton
+                    className={cx(styles, "sidebar__close")}
                     onClick={onClose}
                     aria-label="收起历史会话"
                 >
                     <X size={18}/>
-                </button>
+                </IconButton>
             </div>
 
-            <div className="sidebar__controls">
-                <nav className="agent-tabs" aria-label="切换 Agent">
+            <div className={cx(styles, "sidebar__controls")}>
+                <nav className={cx(styles, "agent-tabs")} aria-label="切换 Agent">
                     {AGENT_ORDER.map((key) => {
                         const item = agents[key];
                         const active = key === activeAgent;
@@ -236,7 +238,7 @@ export function AppSidebar({
                             <button
                                 key={key}
                                 type="button"
-                                className={`agent-tab ${active ? "is-active" : ""}`}
+                                className={cx(styles, "agent-tab", active && "is-active")}
                                 onClick={() => onSelectAgent(key)}
                                 aria-pressed={active}
                             >
@@ -249,7 +251,7 @@ export function AppSidebar({
 
                 <button
                     type="button"
-                    className="sidebar__new-chat"
+                    className={cx(styles, "sidebar__new-chat")}
                     onClick={() => {
                         onNewChat();
                         onClose();
@@ -261,16 +263,16 @@ export function AppSidebar({
                     <span>{config.newChatLabel}</span>
                 </button>
 
-                <label className="session-search">
+                <label className={cx(styles, "session-search")}>
                     <Search
                         size={14}
                         strokeWidth={1.9}
-                        className="session-search__icon"
+                        className={cx(styles, "session-search__icon")}
                         aria-hidden="true"
                     />
                     <input
                         type="text"
-                        className="session-search__input"
+                        className={cx(styles, "session-search__input")}
                         value={query}
                         onChange={(event) => handleQueryChange(event.target.value)}
                         placeholder="搜索标题或消息内容…"
@@ -279,40 +281,43 @@ export function AppSidebar({
                 </label>
 
                 {renameError && (
-                    <p className="sidebar__error" role="alert">
+                    <p className={cx(styles, "sidebar__error")} role="alert">
                         {renameError}
                     </p>
                 )}
             </div>
 
-            <div className="sidebar__list">
+            <div className={cx(styles, "sidebar__list")}>
                 {groups.length === 0 ? (
-                    <p className="sidebar__empty">
+                    <p className={cx(styles, "sidebar__empty")}>
                         {searching
                             ? "没有找到匹配的会话"
                             : "还没有历史会话\n开始聊天后会自动保留在这里"}
                     </p>
                 ) : (
                     groups.map((group) => (
-                        <section key={group.key} className="session-group" aria-label={group.label}>
-                            <h2 className="session-group__label">{group.label}</h2>
-                            <ul className="session-group__items">
+                        <section key={group.key} className={cx(styles, "session-group")} aria-label={group.label}>
+                            <h2 className={cx(styles, "session-group__label")}>{group.label}</h2>
+                            <ul className={cx(styles, "session-group__items")}>
                                 {group.items.map((session) => {
                                     const active = session.threadId === activeThreadId;
                                     const editing = editingId === session.threadId;
                                     return (
                                         <li
                                             key={session.threadId}
-                                            className={`session-item ${active ? "is-active" : ""} ${
-                                                editing ? "is-editing" : ""
-                                            }`}
+                                            className={cx(
+                                                styles,
+                                                "session-item",
+                                                active && "is-active",
+                                                editing && "is-editing"
+                                            )}
                                         >
                                             {editing ? (
-                                                <div className="session-item__editing">
+                                                <div className={cx(styles, "session-item__editing")}>
                                                     <input
                                                         ref={editInputRef}
                                                         type="text"
-                                                        className="session-item__edit-input"
+                                                        className={cx(styles, "session-item__edit-input")}
                                                         value={draftTitle}
                                                         onChange={(event) =>
                                                             setDraftTitle(event.target.value)
@@ -328,7 +333,7 @@ export function AppSidebar({
                                                         aria-label="重命名会话"
                                                         placeholder="输入会话标题"
                                                     />
-                                                    <span className="session-item__edit-count">
+                                                    <span className={cx(styles, "session-item__edit-count")}>
                                                         {draftTitle.trim().length}/
                                                         {RENAME_MAX_LENGTH}
                                                     </span>
@@ -337,7 +342,7 @@ export function AppSidebar({
                                                 <>
                                                     <button
                                                         type="button"
-                                                        className="session-item__select"
+                                                        className={cx(styles, "session-item__select")}
                                                         onClick={() => {
                                                             onSelectSession(session.threadId);
                                                             onClose();
@@ -346,18 +351,18 @@ export function AppSidebar({
                                                         aria-current={active ? "true" : undefined}
                                                         title={session.title}
                                                     >
-                                                        <span className="session-item__title">
+                                                        <span className={cx(styles, "session-item__title")}>
                                                             {session.title}
                                                         </span>
-                                                        <span className="session-item__meta">
-                                                            <span className="session-item__time">
+                                                        <span className={cx(styles, "session-item__meta")}>
+                                                            <span className={cx(styles, "session-item__time")}>
                                                                 {formatSessionTime(
                                                                     session.updatedAt,
                                                                     today
                                                                 )}
                                                             </span>
                                                             {session.preview && (
-                                                                <span className="session-item__preview">
+                                                                <span className={cx(styles, "session-item__preview")}>
                                                                     · {session.preview}
                                                                 </span>
                                                             )}
@@ -365,7 +370,7 @@ export function AppSidebar({
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        className="session-item__edit"
+                                                        className={cx(styles, "session-item__edit")}
                                                         onClick={() => startEditing(session)}
                                                         disabled={processing}
                                                         aria-label={`重命名会话：${session.title}`}
@@ -375,7 +380,7 @@ export function AppSidebar({
                                                     </button>
                                                     <button
                                                         type="button"
-                                                        className="session-item__delete"
+                                                        className={cx(styles, "session-item__delete")}
                                                         onClick={() =>
                                                             onDeleteSession(session.threadId)
                                                         }
@@ -396,40 +401,40 @@ export function AppSidebar({
                 )}
             </div>
 
-            <div className="sidebar__account">
+            <div className={cx(styles, "sidebar__account")}>
                 {!authReady ? (
-                    <div className="sidebar__account-main">
-                        <span className="sidebar__avatar sidebar__avatar--guest" aria-hidden="true">
-                            <Loader2 size={15} className="animate-spin"/>
+                    <div className={cx(styles, "sidebar__account-main")}>
+                        <span className={cx(styles, "sidebar__avatar", "sidebar__avatar--guest")} aria-hidden="true">
+                            <Loader2 size={15} className={cx(styles, "animate-spin")}/>
                         </span>
-                        <div className="sidebar__account-text">
-                            <p className="sidebar__account-name">正在同步身份…</p>
-                            <p className="sidebar__account-note">稍候即可开始对话</p>
+                        <div className={cx(styles, "sidebar__account-text")}>
+                            <p className={cx(styles, "sidebar__account-name")}>正在同步身份…</p>
+                            <p className={cx(styles, "sidebar__account-note")}>稍候即可开始对话</p>
                         </div>
                     </div>
                 ) : account ? (
                     <>
-                        <div className="sidebar__account-main">
-                            <span className="sidebar__avatar" aria-hidden="true">
+                        <div className={cx(styles, "sidebar__account-main")}>
+                            <span className={cx(styles, "sidebar__avatar")} aria-hidden="true">
                                 {Array.from(account.username)[0]?.toUpperCase() ?? "U"}
                             </span>
-                            <div className="sidebar__account-text">
-                                <p className="sidebar__account-name" title={account.username}>
+                            <div className={cx(styles, "sidebar__account-text")}>
+                                <p className={cx(styles, "sidebar__account-name")} title={account.username}>
                                     {account.username}
                                 </p>
-                                <p className="sidebar__account-note">已登录 · 历史跟随账号</p>
+                                <p className={cx(styles, "sidebar__account-note")}>已登录 · 历史跟随账号</p>
                             </div>
                         </div>
                         <button
                             type="button"
-                            className="sidebar__account-logout"
+                            className={cx(styles, "sidebar__account-logout")}
                             onClick={() => void handleLogoutClick()}
                             disabled={authBusy || processing}
                             aria-label="退出登录"
                             title={processing ? "回答生成中，请稍候" : "退出登录"}
                         >
                             {authBusy ? (
-                                <Loader2 size={15} className="animate-spin"/>
+                                <Loader2 size={15} className={cx(styles, "animate-spin")}/>
                             ) : (
                                 <LogOut size={15} strokeWidth={1.9}/>
                             )}
@@ -437,19 +442,19 @@ export function AppSidebar({
                     </>
                 ) : (
                     <>
-                        <div className="sidebar__account-main">
-                            <span className="sidebar__avatar sidebar__avatar--guest" aria-hidden="true">
+                        <div className={cx(styles, "sidebar__account-main")}>
+                            <span className={cx(styles, "sidebar__avatar", "sidebar__avatar--guest")} aria-hidden="true">
                                 <UserRound size={15} strokeWidth={1.9}/>
                             </span>
-                            <div className="sidebar__account-text">
-                                <p className="sidebar__account-name">游客试用中</p>
-                                <p className="sidebar__account-note">登录后同步历史会话</p>
+                            <div className={cx(styles, "sidebar__account-text")}>
+                                <p className={cx(styles, "sidebar__account-name")}>游客试用中</p>
+                                <p className={cx(styles, "sidebar__account-note")}>登录后同步历史会话</p>
                             </div>
                         </div>
-                        <div className="sidebar__account-actions">
+                        <div className={cx(styles, "sidebar__account-actions")}>
                             <button
                                 type="button"
-                                className="sidebar__auth-btn"
+                                className={cx(styles, "sidebar__auth-btn")}
                                 onClick={() => onOpenAuth("login")}
                                 disabled={authBusy || processing}
                             >
@@ -457,7 +462,7 @@ export function AppSidebar({
                             </button>
                             <button
                                 type="button"
-                                className="sidebar__auth-btn sidebar__auth-btn--primary"
+                                className={cx(styles, "sidebar__auth-btn", "sidebar__auth-btn--primary")}
                                 onClick={() => onOpenAuth("register")}
                                 disabled={authBusy || processing}
                             >
@@ -467,7 +472,7 @@ export function AppSidebar({
                     </>
                 )}
                 {accountError && (
-                    <p className="sidebar__error sidebar__account-error" role="alert">
+                    <p className={cx(styles, "sidebar__error", "sidebar__account-error")} role="alert">
                         {accountError}
                     </p>
                 )}

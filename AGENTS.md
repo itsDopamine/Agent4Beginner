@@ -25,12 +25,13 @@ backend/
 ├── pyproject.toml       # 依赖（uv 管理，Python 3.12）
 └── .env                 # 密钥与模型名（不提交）
 frontend/
-├── app/page.tsx         # 单页聊天界面与主要状态
-├── components/          # ChatInput / ChatMessage / ModelSelector / RecipeCard
-├── lib/api.ts           # 所有后端请求与流式解析
-├── lib/utils.ts         # generateUUID 等
-├── types/chat.ts        # Message / ModelOption 等类型
-└── app/globals.css      # 手账风设计变量与全部样式
+├── src/styles/          # 全局共享样式：tokens.css / base.css（仅放设计变量与基础 reset）
+├── src/components/      # 按域分 auth / chat / layout / ui，样式使用同目录 *.module.css
+├── src/services/        # 所有后端请求与流式解析
+├── src/hooks/           # useChat 状态机
+├── src/utils/           # 纯工具（classes / format / storage 等）
+├── src/types/           # Message / ModelOption 等类型
+└── src/app/             # App Router 入口、全局样式入口、错误边界与 404
 ```
 
 ## 环境与命令
@@ -87,7 +88,7 @@ frontend/
 0. **确认分支**：按上面的分支策略切到 `dev-back` / `dev-front` / `master`，一次只在一个分支上工作。
 1. **定位层**：只改 UI → 前端；只改接口/Agent/记忆 → 后端；改数据形状 → 两端一起。
 2. **后端改动顺序**：`models/schemas.py` → `agents/` 或新服务模块 → `api/v1/` 路由 → `main.py` 挂载（新路由必须 `include_router`）。
-3. **前端改动顺序**：`types/chat.ts` → `lib/api.ts` → `components/` → `app/page.tsx` → `app/globals.css`。
+3. **前端改动顺序**：`types/chat.ts` → `services/` → `hooks/` → `components/`（含同目录 `*.module.css`）→ 需要共享样式时改 `styles/tokens.css` / `styles/base.css`。
 4. **验证**（按改动类型跑对应项）：
    - 后端导入：`cd backend && uv run python -c "import app.main"`
    - 静态目录：`cd backend && uv run python -c "import app.main as m; print(m.static_dir)"`（应为 `.../frontend/out`）
@@ -101,7 +102,7 @@ frontend/
 
 - 文档、注释、提交信息统一用中文。
 - 后端：路由按域拆分，Pydantic 模型集中在 `models/schemas.py`，日志用 `app.common.logger.logger`。
-- 前端：4 空格缩进、双引号、`@/` 路径别名；沿用 `globals.css` 里的 `--paper / --tomato` 等设计变量与手账风，不引入 UI 组件库。
+- 前端：4 空格缩进、双引号、`@/` 路径别名；沿用 `globals.css` 里的 `--paper / --tomato` 等设计变量与手账风，不引入 UI 组件库；全局共享样式只放 `src/styles/`，组件样式使用同目录 CSS Modules。
 - 依赖：后端用 `uv add` 并提交 `uv.lock`；前端用 `npm install` 并提交 `package-lock.json`。不要手改 lockfile。
 - notebook 保持原样，不要全量执行后提交输出，除非任务明确要求。
 - 临时文件放 `idoc/tmp/`，用完清理；方案文档放 `idoc/`。

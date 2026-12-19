@@ -1,0 +1,29 @@
+/* IconButton 组件样式（CSS Module，仅作用于本组件） */
+
+.icon-button {
+  display: inline-grid;
+  place-items: center;
+  flex: 0 0 auto;
+  width: 36px;
+  height: 36px;
+  border: 1px solid var(--line);
+  border-radius: 10px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  cursor: pointer;
+  transition:
+  color var(--duration-fast) ease,
+  border-color var(--duration-fast) ease,
+  background var(--duration-fast) ease;
+}
+
+.icon-button:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: color-mix(in oklch, var(--accent) 38%, var(--line));
+  background: var(--accent-soft);
+}
+
+.icon-button:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}

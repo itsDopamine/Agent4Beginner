@@ -8,6 +8,8 @@ import {useEffect, useState} from "react";
 import type {FormEvent} from "react";
 import {Loader2, LogIn, UserPlus, X} from "lucide-react";
 import type {AuthActionResult} from "@/types/auth";
+import styles from "./AuthDialog.module.css";
+import {cx} from "@/utils/classes";
 
 export type AuthMode = "login" | "register";
 
@@ -99,28 +101,28 @@ export function AuthDialog({
 
     return (
         <div
-            className="auth-backdrop"
+            className={cx(styles, "auth-backdrop")}
             onClick={() => {
                 if (!busy) onClose();
             }}
         >
             <div
-                className="auth-dialog"
+                className={cx(styles, "auth-dialog")}
                 role="dialog"
                 aria-modal="true"
                 aria-labelledby="auth-dialog-title"
                 onClick={(event) => event.stopPropagation()}
             >
-                <div className="auth-dialog__head">
+                <div className={cx(styles, "auth-dialog__head")}>
                     <div>
-                        <p className="auth-dialog__eyebrow">Account Note</p>
-                        <h2 id="auth-dialog-title" className="auth-dialog__title">
+                        <p className={cx(styles, "auth-dialog__eyebrow")}>Account Note</p>
+                        <h2 id="auth-dialog-title" className={cx(styles, "auth-dialog__title")}>
                             {title}
                         </h2>
                     </div>
                     <button
                         type="button"
-                        className="auth-dialog__close"
+                        className={cx(styles, "auth-dialog__close")}
                         onClick={onClose}
                         disabled={busy}
                         aria-label="关闭账号弹窗"
@@ -129,12 +131,12 @@ export function AuthDialog({
                     </button>
                 </div>
 
-                <div className="auth-tabs" role="tablist" aria-label="登录或注册">
+                <div className={cx(styles, "auth-tabs")} role="tablist" aria-label="登录或注册">
                     <button
                         type="button"
                         role="tab"
                         aria-selected={mode === "login"}
-                        className={`auth-tab ${mode === "login" ? "is-active" : ""}`}
+                        className={cx(styles, "auth-tab", mode === "login" && "is-active")}
                         onClick={() => {
                             setError("");
                             onModeChange("login");
@@ -148,7 +150,7 @@ export function AuthDialog({
                         type="button"
                         role="tab"
                         aria-selected={mode === "register"}
-                        className={`auth-tab ${mode === "register" ? "is-active" : ""}`}
+                        className={cx(styles, "auth-tab", mode === "register" && "is-active")}
                         onClick={() => {
                             setError("");
                             onModeChange("register");
@@ -160,14 +162,14 @@ export function AuthDialog({
                     </button>
                 </div>
 
-                <p className="auth-dialog__subtitle">{subtitle}</p>
+                <p className={cx(styles, "auth-dialog__subtitle")}>{subtitle}</p>
 
-                <form className="auth-form" onSubmit={handleSubmit} noValidate>
-                    <label className="auth-field">
-                        <span className="auth-field__label">用户名</span>
+                <form className={cx(styles, "auth-form")} onSubmit={handleSubmit} noValidate>
+                    <label className={cx(styles, "auth-field")}>
+                        <span className={cx(styles, "auth-field__label")}>用户名</span>
                         <input
                             type="text"
-                            className="auth-field__input"
+                            className={cx(styles, "auth-field__input")}
                             value={username}
                             onChange={(event) => {
                                 setUsername(event.target.value);
@@ -183,11 +185,11 @@ export function AuthDialog({
                         />
                     </label>
 
-                    <label className="auth-field">
-                        <span className="auth-field__label">密码</span>
+                    <label className={cx(styles, "auth-field")}>
+                        <span className={cx(styles, "auth-field__label")}>密码</span>
                         <input
                             type="password"
-                            className="auth-field__input"
+                            className={cx(styles, "auth-field__input")}
                             value={password}
                             onChange={(event) => {
                                 setPassword(event.target.value);
@@ -201,11 +203,11 @@ export function AuthDialog({
                     </label>
 
                     {isRegister && (
-                        <label className="auth-field">
-                            <span className="auth-field__label">确认密码</span>
+                        <label className={cx(styles, "auth-field")}>
+                            <span className={cx(styles, "auth-field__label")}>确认密码</span>
                             <input
                                 type="password"
-                                className="auth-field__input"
+                                className={cx(styles, "auth-field__input")}
                                 value={confirm}
                                 onChange={(event) => {
                                     setConfirm(event.target.value);
@@ -220,14 +222,14 @@ export function AuthDialog({
                     )}
 
                     {error && (
-                        <p className="auth-dialog__error" role="alert">
+                        <p className={cx(styles, "auth-dialog__error")} role="alert">
                             {error}
                         </p>
                     )}
 
-                    <button type="submit" className="auth-submit" disabled={busy}>
+                    <button type="submit" className={cx(styles, "auth-submit")} disabled={busy}>
                         {busy ? (
-                            <Loader2 size={15} className="animate-spin"/>
+                            <Loader2 size={15} className={cx(styles, "animate-spin")}/>
                         ) : isRegister ? (
                             <UserPlus size={15} strokeWidth={2}/>
                         ) : (
@@ -237,7 +239,7 @@ export function AuthDialog({
                     </button>
                 </form>
 
-                <p className="auth-dialog__footnote">
+                <p className={cx(styles, "auth-dialog__footnote")}>
                     账号与历史会话保存在本地服务，不接入第三方登录；登录即表示这台设备会使用当前账号。
                 </p>
             </div>

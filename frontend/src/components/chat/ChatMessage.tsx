@@ -18,9 +18,11 @@ import {
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {ProcessPanel} from "@/components/chat/ProcessPanel";
-import {SourceItem} from "@/components/chat/SourceItem";
+import {SourceList} from "@/components/chat/SourceList";
 import {formatMessageTime, formatTokenCount} from "@/utils/format";
 import type {Message, ProcessSource} from "@/types/chat";
+import styles from "./ChatMessage.module.css";
+import {cx} from "@/utils/classes";
 
 interface ChatMessageProps {
     message: Message;
@@ -141,11 +143,11 @@ export function ChatMessage({
     };
 
     return (
-        <article className={`message ${isUser ? "message--user" : "message--assistant"}`}>
+        <article className={cx(styles, "message", isUser && "message--user")}>
             {!isUser && (
-                <div className="message__avatar" aria-hidden="true">
+                <div className={cx(styles, "message__avatar")} aria-hidden="true">
                     {streaming ? (
-                        <Loader2 size={15} className="animate-spin"/>
+                        <Loader2 size={15} className={cx(styles, "animate-spin")}/>
                     ) : assistantIcon === "compass" ? (
                         <Compass size={15} strokeWidth={1.8}/>
                     ) : (
@@ -154,25 +156,25 @@ export function ChatMessage({
                 </div>
             )}
 
-            <div className="message__content">
+            <div className={cx(styles, "message__content")}>
                 {!isUser && <ProcessPanel message={message}/>}
                 {!isUser && message.streaming && !message.content && !hasProcess && (
-                    <span className="typing-label">{typingLabel}</span>
+                    <span className={cx(styles, "typing-label")}>{typingLabel}</span>
                 )}
-                <div className="message__bubble">
+                <div className={cx(styles, "message__bubble")}>
                     {message.imageUrl && (
                         <Image
                             src={message.imageUrl}
                             alt={imageAlt}
                             width={220}
                             height={220}
-                            className="message__image"
+                            className={cx(styles, "message__image")}
                         />
                     )}
                     {isUser ? (
-                        <p className="message__text">{message.content}</p>
+                        <p className={cx(styles, "message__text")}>{message.content}</p>
                     ) : (
-                        <div className="markdown-body">
+                        <div className={cx(styles, "markdown-body")}>
                             <ReactMarkdown
                                 remarkPlugins={[remarkGfm]}
                                 components={{
@@ -192,16 +194,16 @@ export function ChatMessage({
                         </div>
                     )}
                 </div>
-                <div className="message__meta">
+                <div className={cx(styles, "message__meta")}>
                     <span>{time}</span>
                     {!isUser && message.stopped && (
-                        <span className="message__stopped">已停止</span>
+                        <span className={cx(styles, "message__stopped")}>已停止</span>
                     )}
                     {!isUser && sources.length > 0 && (
                         <button
                             ref={toggleRef}
                             type="button"
-                            className={`sources-toggle ${sourcesOpen ? "is-open" : ""}`}
+                            className={cx(styles, "sources-toggle", sourcesOpen && "is-open")}
                             onClick={() => setSourcesOpen((prev) => !prev)}
                             aria-expanded={sourcesOpen}
                             title="查看本次回答的来源"
@@ -212,25 +214,25 @@ export function ChatMessage({
                     )}
                     {!isUser && message.usage && (
                         <span
-                            className="message__usage"
+                            className={cx(styles, "message__usage")}
                             title={`本次回答累计 ${message.usage.calls} 次模型调用；输入 token 包含每轮完整上下文`}
                         >
                             <span>输入 {formatTokenCount(message.usage.inputTokens)}</span>
-                            <span className="usage-divider">·</span>
+                            <span className={cx(styles, "usage-divider")}>·</span>
                             <span>输出 {formatTokenCount(message.usage.outputTokens)}</span>
                             {message.usage.reasoningTokens > 0 && (
                                 <>
-                                    <span className="usage-divider">·</span>
+                                    <span className={cx(styles, "usage-divider")}>·</span>
                                     <span>
                                         思考 {formatTokenCount(message.usage.reasoningTokens)}
                                     </span>
                                 </>
                             )}
-                            <span className="usage-divider">·</span>
+                            <span className={cx(styles, "usage-divider")}>·</span>
                             <span>合计 {formatTokenCount(message.usage.totalTokens)} tokens</span>
                             {message.usage.calls > 1 && (
                                 <>
-                                    <span className="usage-divider">·</span>
+                                    <span className={cx(styles, "usage-divider")}>·</span>
                                     <span>{message.usage.calls} 次调用</span>
                                 </>
                             )}
@@ -238,22 +240,15 @@ export function ChatMessage({
                     )}
                 </div>
                 {!isUser && sourcesOpen && sources.length > 0 && (
-                    <div className="sources-popover" ref={popoverRef}>
-                        <ul className="source-list">
-                            {sources.map((source, index) => (
-                                <SourceItem
-                                    key={`${source.source}-${source.location ?? ""}-${source.url ?? ""}-${index}`}
-                                    source={source}
-                                />
-                            ))}
-                        </ul>
+                    <div className={cx(styles, "sources-popover")} ref={popoverRef}>
+                        <SourceList sources={sources} variant="popover"/>
                     </div>
                 )}
                 {showActions && (
-                    <div className="message__actions">
+                    <div className={cx(styles, "message__actions")}>
                         <button
                             type="button"
-                            className="message-action"
+                            className={cx(styles, "message-action")}
                             onClick={handleCopy}
                             disabled={streaming || !message.content}
                             title="复制回答"
@@ -268,7 +263,7 @@ export function ChatMessage({
                         {canRegenerate && onRegenerate && (
                             <button
                                 type="button"
-                                className="message-action"
+                                className={cx(styles, "message-action")}
                                 onClick={onRegenerate}
                                 title="重新生成回答"
                             >

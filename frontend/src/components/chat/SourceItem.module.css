@@ -1,0 +1,113 @@
+/* SourceItem 组件样式（CSS Module，仅作用于本组件） */
+
+.source-item {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  max-width: 100%;
+  padding: 2px 8px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--surface-muted) 55%, transparent);
+  font-size: 10.5px;
+  color: var(--ink-soft);
+}
+
+.source-item__name {
+  max-width: 220px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.source-item__location {
+  flex: none;
+  font-weight: 600;
+  color: var(--accent);
+}
+
+.source-item__page {
+  flex: none;
+  color: var(--ink-faint);
+}
+
+.source-item--expandable {
+  flex: 1 1 100%;
+  display: block;
+  padding: 0;
+  border-radius: 10px;
+  background: color-mix(in oklch, var(--surface) 72%, transparent);
+}
+
+.source-item__details {
+  width: 100%;
+}
+
+.source-item__summary {
+  display: flex;
+  align-items: center;
+  gap: 5px;
+  min-width: 0;
+  padding: 5px 9px;
+  list-style: none;
+  cursor: pointer;
+}
+
+.source-item__summary::-webkit-details-marker {
+  display: none;
+}
+
+.source-item__expand-hint {
+  flex: none;
+  color: var(--ink-faint);
+  font-size: 10px;
+}
+
+.source-item__chevron {
+  flex: none;
+  margin-left: auto;
+  color: var(--ink-faint);
+  transition: transform var(--duration-fast) ease;
+}
+
+.source-item__details[open] .source-item__chevron {
+  transform: rotate(180deg);
+}
+
+.source-item__body {
+  padding: 0 9px 8px;
+}
+
+.source-item__snippet {
+  margin: 0 0 6px;
+  font-size: 11px;
+  line-height: 1.65;
+  color: var(--ink-soft);
+  overflow-wrap: anywhere;
+}
+
+.source-item__link {
+  display: inline-flex;
+  align-items: center;
+  gap: 3px;
+  color: var(--accent);
+  font-size: 10.5px;
+  text-decoration: none;
+}
+
+.source-item__link:hover {
+  color: var(--accent-strong);
+  text-decoration: underline;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .source-item__chevron {
+    transition: none;
+  }
+}
+
+@media (max-width: 560px) {
+  .source-item__name {
+    max-width: 150px;
+  }
+}

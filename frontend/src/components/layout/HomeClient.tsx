@@ -10,6 +10,8 @@ import {EmptyState} from "@/components/layout/EmptyState";
 import {AppSidebar} from "@/components/layout/AppSidebar";
 import {WorkspaceHeader} from "@/components/layout/WorkspaceHeader";
 import {useChat} from "@/hooks/useChat";
+import styles from "./HomeClient.module.css";
+import {cx} from "@/utils/classes";
 import type {AgentKey} from "@/types/chat";
 
 // Markdown 渲染依赖（react-markdown / remark-gfm）按需加载，空会话首屏不引入。
@@ -18,9 +20,9 @@ const ChatMessage = dynamic(
     {
         ssr: false,
         loading: () => (
-            <div className="message-skeleton" aria-hidden="true">
-                <span className="message-skeleton__avatar"/>
-                <span className="message-skeleton__lines"/>
+            <div className={cx(styles, "message-skeleton")} aria-hidden="true">
+                <span className={cx(styles, "message-skeleton__avatar")}/>
+                <span className={cx(styles, "message-skeleton__lines")}/>
             </div>
         ),
     }
@@ -188,7 +190,7 @@ export function HomeClient() {
     const hasNewContent = !isNearBottom && processing;
 
     return (
-        <div className={`app-shell ${config.themeClass}`}>
+        <div className={`${cx(styles, "app-shell")} ${config.themeClass}`}>
             <AppSidebar
                 key={activeAgent}
                 activeAgent={activeAgent}
@@ -215,10 +217,14 @@ export function HomeClient() {
             />
 
             {sidebarOpen && (
-                <div className="sidebar-scrim" onClick={closeSidebar} aria-hidden="true"/>
+                <div
+                    className={cx(styles, "sidebar-scrim")}
+                    onClick={closeSidebar}
+                    aria-hidden="true"
+                />
             )}
 
-            <section className="workspace">
+            <section className={cx(styles, "workspace")}>
                 <WorkspaceHeader
                     config={config}
                     title={headerTitle}
@@ -227,23 +233,23 @@ export function HomeClient() {
                     onNewChat={handleNewChatClick}
                 />
 
-                <div className="workspace-body">
+                <div className={cx(styles, "workspace-body")}>
                     <main
-                        className="workspace-main"
+                        className={cx(styles, "workspace-main")}
                         ref={scrollRef}
                         onScroll={handleScroll}
                     >
-                        <div className="chat-column">
+                        <div className={cx(styles, "chat-column")}>
                             {loadingHistory ? (
-                                <div className="history-loading" role="status">
+                                <div className={cx(styles, "history-loading")} role="status">
                                     <Loader2 size={16} className="animate-spin"/>
                                     <span>正在翻开这段会话…</span>
                                 </div>
                             ) : messages.length === 0 ? (
                                 <EmptyState config={config}/>
                             ) : (
-                                <div className="message-list">
-                                    <div className="conversation-divider">
+                                <div className={cx(styles, "message-list")}>
+                                    <div className={cx(styles, "conversation-divider")}>
                                         {config.conversationLabel}
                                     </div>
                                     {messages.map((message, index) => {
@@ -281,23 +287,28 @@ export function HomeClient() {
                     {showScrollButton && (
                         <button
                             type="button"
-                            className={`scroll-to-bottom ${
-                                hasNewContent ? "has-update" : ""
-                            }`}
+                            className={cx(
+                                styles,
+                                "scroll-to-bottom",
+                                hasNewContent && "has-update"
+                            )}
                             onClick={handleScrollToBottom}
                             aria-label="回到最新消息"
                         >
                             <ArrowDown size={14} strokeWidth={2}/>
                             <span>回到最新</span>
                             {hasNewContent && (
-                                <span className="scroll-to-bottom__dot" aria-hidden="true"/>
+                                <span
+                                    className={cx(styles, "scroll-to-bottom__dot")}
+                                    aria-hidden="true"
+                                />
                             )}
                         </button>
                     )}
                 </div>
 
-                <div className="composer-dock">
-                    <div className="composer-inner">
+                <div className={cx(styles, "composer-dock")}>
+                    <div className={cx(styles, "composer-inner")}>
                         <ChatInput
                             key={`${activeAgent}:${threadId}`}
                             onSend={handleSendMessage}

@@ -5,25 +5,27 @@
  */
 import {ChevronDown, ExternalLink} from "lucide-react";
 import type {ProcessSource} from "@/types/chat";
+import styles from "./SourceItem.module.css";
+import {cx} from "@/utils/classes";
 
 export function SourceItem({source}: {source: ProcessSource}) {
     const head = (
         <>
-            <span className="source-item__name" title={source.source}>
+            <span className={cx(styles, "source-item__name")} title={source.source}>
                 {source.source}
             </span>
             {source.location && (
-                <span className="source-item__location">{source.location}</span>
+                <span className={cx(styles, "source-item__location")}>{source.location}</span>
             )}
             {typeof source.page === "number" && source.page > 0 && (
-                <span className="source-item__page">第 {source.page} 页</span>
+                <span className={cx(styles, "source-item__page")}>第 {source.page} 页</span>
             )}
         </>
     );
 
     const link = source.url ? (
         <a
-            className="source-item__link"
+            className={cx(styles, "source-item__link")}
             href={source.url}
             target="_blank"
             rel="noopener noreferrer"
@@ -36,20 +38,20 @@ export function SourceItem({source}: {source: ProcessSource}) {
 
     if (source.snippet) {
         return (
-            <li className="source-item source-item--expandable">
-                <details className="source-item__details">
-                    <summary className="source-item__summary">
+            <li className={cx(styles, "source-item", "source-item--expandable")}>
+                <details className={cx(styles, "source-item__details")}>
+                    <summary className={cx(styles, "source-item__summary")}>
                         {head}
-                        <span className="source-item__expand-hint">摘要</span>
+                        <span className={cx(styles, "source-item__expand-hint")}>摘要</span>
                         <ChevronDown
                             size={12}
                             strokeWidth={1.8}
-                            className="source-item__chevron"
+                            className={cx(styles, "source-item__chevron")}
                             aria-hidden="true"
                         />
                     </summary>
-                    <div className="source-item__body">
-                        <p className="source-item__snippet">{source.snippet}</p>
+                    <div className={cx(styles, "source-item__body")}>
+                        <p className={cx(styles, "source-item__snippet")}>{source.snippet}</p>
                         {link}
                     </div>
                 </details>
@@ -58,7 +60,7 @@ export function SourceItem({source}: {source: ProcessSource}) {
     }
 
     return (
-        <li className="source-item">
+        <li className={cx(styles, "source-item")}>
             {head}
             {link}
         </li>

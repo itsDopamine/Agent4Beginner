@@ -14,7 +14,7 @@
 | --- | --- |
 | 后端 | Python 3.12 · uv · FastAPI · LangChain / LangGraph · SQLite（SqliteSaver + 会话摘要表） |
 | 检索 | Milvus Lite（dense + BM25 混合检索、RRF 融合）· qwen3-rerank 重排 · MinerU 离线解析 |
-| 前端 | Next.js 16（静态导出）· React 19 · TypeScript · Tailwind CSS 4（样式拆分为 `src/styles`） |
+| 前端 | Next.js 16（静态导出）· React 19 · TypeScript · Tailwind CSS 4 + CSS Modules（共享 tokens/base 在 `src/styles`，组件样式与组件同目录） |
 | 外部服务 | 阿里百炼（OpenAI 兼容）· 阿里云 OSS · UAPI 聚合搜索 · MinerU 文档解析 |
 
 ## 仓库结构
@@ -37,11 +37,12 @@
 ├── frontend/                       # Next.js 前端（静态导出）
 │   ├── src/
 │   │   ├── app/                    # App Router：布局、首页、错误边界、全局样式入口
-│   │   ├── components/             # chat/ 对话组件、layout/ 应用外壳与侧栏
+│   │   ├── components/             # auth / chat / layout / ui，组件样式使用同目录 *.module.css
+│   │   ├── styles/                 # 全局共享样式：tokens.css（设计变量）与 base.css（reset）
 │   │   ├── config/                 # agents.ts 双 Agent 配置与接口地址
 │   │   ├── hooks/                  # useChat 状态机
 │   │   ├── services/               # 接口与流式适配（chat / events / images / models / sse / stream）
-│   │   ├── utils/  styles/  types/
+│   │   └── utils/  types/
 │   ├── .env.local.example          # 两个后端地址示例（复制为 .env.local）
 │   ├── out/                        # 生成：npm run build 产物，由 FastAPI 托管
 │   └── package.json  next.config.ts

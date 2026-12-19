@@ -9,6 +9,8 @@ import type {KeyboardEvent} from "react";
 import Image from "next/image";
 import {ArrowUp, Image as ImageIcon, Square, X} from "lucide-react";
 import {ModelSelector} from "@/components/chat/ModelSelector";
+import styles from "./ChatInput.module.css";
+import {cx} from "@/utils/classes";
 
 interface ChatInputProps {
     onSend: (text: string, file?: File) => void;
@@ -89,10 +91,10 @@ export function ChatInput({
     };
 
     return (
-        <div className="composer">
+        <div className={cx(styles, "composer")}>
             {canUpload && file && previewUrl && (
-                <div className="composer__preview">
-                    <div className="composer__thumb">
+                <div className={cx(styles, "composer__preview")}>
+                    <div className={cx(styles, "composer__thumb")}>
                         <Image
                             src={previewUrl}
                             alt={`待上传的图片（${uploadLabel ?? "图片"}）`}
@@ -102,7 +104,7 @@ export function ChatInput({
                         <button
                             type="button"
                             onClick={resetFile}
-                            className="composer__remove"
+                            className={cx(styles, "composer__remove")}
                             aria-label="移除图片"
                         >
                             <X size={12}/>
@@ -111,26 +113,26 @@ export function ChatInput({
                 </div>
             )}
 
-            <div className="composer__box">
+            <div className={cx(styles, "composer__box")}>
                 <textarea
                     ref={textareaRef}
                     value={text}
                     onChange={(event) => setText(event.target.value)}
                     onKeyDown={handleKeyDown}
                     placeholder={placeholder}
-                    className="composer__input"
+                    className={cx(styles, "composer__input")}
                     rows={1}
                     disabled={disabled}
                     aria-label={placeholder}
                 />
-                <div className="composer__toolbar">
-                    <div className="composer__tools">
+                <div className={cx(styles, "composer__toolbar")}>
+                    <div className={cx(styles, "composer__tools")}>
                         {canUpload && (
                             <>
                                 <button
                                     type="button"
                                     onClick={() => fileInputRef.current?.click()}
-                                    className="tool-button"
+                                    className={cx(styles, "tool-button")}
                                     aria-label={uploadLabel}
                                     title={uploadLabel}
                                     disabled={disabled}
@@ -142,7 +144,7 @@ export function ChatInput({
                                     ref={fileInputRef}
                                     onChange={handleFileChange}
                                     accept="image/*"
-                                    className="hidden"
+                                    className={cx(styles, "hidden")}
                                     disabled={disabled}
                                 />
                             </>
@@ -155,15 +157,15 @@ export function ChatInput({
                             agent={agent}
                         />
                     </div>
-                    <div className="composer__actions">
-                        <span className="composer__hint">
+                    <div className={cx(styles, "composer__actions")}>
+                        <span className={cx(styles, "composer__hint")}>
                             {processing ? "生成中，可随时停止" : "Enter 发送 · Shift + Enter 换行"}
                         </span>
                         {processing ? (
                             <button
                                 type="button"
                                 onClick={onStop}
-                                className="stop-button"
+                                className={cx(styles, "stop-button")}
                                 aria-label="停止生成"
                                 title="停止生成"
                             >
@@ -174,7 +176,7 @@ export function ChatInput({
                                 type="button"
                                 onClick={handleSend}
                                 disabled={disabled || (!text.trim() && !(canUpload && file))}
-                                className="send-button"
+                                className={cx(styles, "send-button")}
                                 aria-label="发送"
                             >
                                 <ArrowUp size={18} strokeWidth={2}/>

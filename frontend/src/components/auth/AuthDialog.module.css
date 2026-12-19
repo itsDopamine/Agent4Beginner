@@ -1,6 +1,4 @@
-/* =========================================================
-   Account dialog — local login / register
-   ========================================================= */
+/* AuthDialog 组件样式（CSS Module，仅作用于本组件） */
 
 .auth-backdrop {
   position: fixed;
@@ -24,9 +22,9 @@
   border-radius: var(--radius-xl);
   background-color: var(--surface);
   background-image: radial-gradient(
-    26rem 16rem at 100% -10%,
-    color-mix(in oklch, var(--accent) 9%, transparent),
-    transparent 70%
+  26rem 16rem at 100% -10%,
+  color-mix(in oklch, var(--accent) 9%, transparent),
+  transparent 70%
   );
   color: var(--ink);
   box-shadow: var(--shadow-lg);
@@ -70,9 +68,9 @@
   color: var(--ink-soft);
   cursor: pointer;
   transition:
-    color var(--duration-fast) ease,
-    border-color var(--duration-fast) ease,
-    background var(--duration-fast) ease;
+  color var(--duration-fast) ease,
+  border-color var(--duration-fast) ease,
+  background var(--duration-fast) ease;
 }
 
 .auth-dialog__close:hover:not(:disabled) {
@@ -112,8 +110,8 @@
   font-weight: 500;
   cursor: pointer;
   transition:
-    background var(--duration-fast) ease,
-    color var(--duration-fast) ease;
+  background var(--duration-fast) ease,
+  color var(--duration-fast) ease;
 }
 
 .auth-tab:hover:not(:disabled) {
@@ -174,9 +172,9 @@
   font-size: 14px;
   outline: none;
   transition:
-    border-color var(--duration-fast) ease,
-    box-shadow var(--duration-fast) ease,
-    background var(--duration-fast) ease;
+  border-color var(--duration-fast) ease,
+  box-shadow var(--duration-fast) ease,
+  background var(--duration-fast) ease;
 }
 
 .auth-field__input::placeholder {
@@ -225,9 +223,9 @@
   cursor: pointer;
   box-shadow: 0 12px 24px -18px color-mix(in oklch, var(--accent-strong) 80%, transparent);
   transition:
-    background var(--duration-fast) ease,
-    transform var(--duration-fast) var(--ease-out),
-    opacity var(--duration-fast) ease;
+  background var(--duration-fast) ease,
+  transform var(--duration-fast) var(--ease-out),
+  opacity var(--duration-fast) ease;
 }
 
 .auth-submit:hover:not(:disabled) {
