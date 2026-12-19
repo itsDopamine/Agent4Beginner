@@ -1,6 +1,6 @@
 [project]
 name = "agent0"
-version = "0.2.0"
+version = "0.3.0"
 description = "AI 应用开发学习仓库"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
