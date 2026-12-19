@@ -10,7 +10,8 @@ backend/
 │   ├── app/                  # 私厨服务：agents / api/v1（chat、models、images）
 │   ├── genshin/              # 原神考据服务：agents / api/v1（chat、models、rag）/ rag / docs
 │   ├── shared/               # 两个服务共用的与业务无关能力
-│   │   ├── identity.py       # 匿名 HttpOnly Cookie 身份、CORS 白名单、GET /api/v1/identity
+│   │   ├── auth.py           # 本地账号、登录会话 Cookie、游客/旧数据迁移与 /api/v1/auth 路由
+│   │   ├── identity.py       # 身份解析中间件（账号优先、游客回退）、CORS 白名单、GET /api/v1/identity
 │   │   ├── session_store.py  # 共享会话摘要、消息搜索索引、用户隔离、滚动摘要读写
 │   │   └── cache.py          # 线程安全 TTL + LRU 缓存与命中统计
 │   ├── bailian/              # 百炼模型目录与免费额度查询 SDK
@@ -35,14 +36,16 @@ backend/
 
 前端代码在 `../frontend/`，其构建产物 `../frontend/out` 会被两个服务的 `main.py` 直接托管，无需复制。
 
-## 身份与会话隔离
+## 账号与会话隔离
 
-- 两个服务共用 Cookie 名 `agent0_uid`：服务端签发/校验 UUID v4，属性 `Path=/; HttpOnly; SameSite=Lax; Max-Age=31536000`；同 host 不同端口共享身份。
-- 前端启动时先调用 `GET /api/v1/identity` 建立 Cookie，之后所有请求带 `credentials: "include"`。
+- 本地账号密码登录：`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`，两个服务都暴露同一组接口。用户名 2~32 字符、大小写不敏感唯一；密码 6~128 字符，使用 PBKDF2-HMAC-SHA256 加盐哈希存储。
+- 账号与会话 token 存在两个服务共用的 `backend/src/shared/db/accounts.db`（被 `.gitignore` 的 `db` 规则忽略；可用 `ACCOUNT_DB_PATH` 覆盖）。登录 token 为随机不透明串，库里只存 SHA-256 摘要，浏览器侧为 HttpOnly Cookie `agent0_session`（`SameSite=Lax`，默认 30 天，可用 `AUTH_SESSION_TTL_SECONDS` 调整）。登录态在 8001/8002 之间共享，同一账号在任意浏览器/设备登录都读取同一份绑定数据。
+- 未登录仍可使用游客身份：中间件在读不到有效账号会话时回退到匿名 Cookie `agent0_uid`（UUID，同 host 不同端口共享），所有对话接口统一用 `user_id = 账号 id 或游客 UUID` 隔离。
+- 游客试用再合并：游客可正常对话；注册/登录成功时，当前 `agent0_uid` 游客名下的会话（含消息搜索索引与滚动摘要）合并进账号，两个服务的会话库都会处理。退出登录后回到原游客身份。
+- 旧数据继承：首个注册账号创建时一次性继承旧库数据（`app_meta` 记录 `account_legacy_claimed_at`）：`user_id='legacy'` 的行以及旧版匿名 Cookie 名下的全部历史会话/消息索引/摘要都转给该账号；后续账号不会再次继承。
 - `chat_sessions`/`session_messages`/`thread_summaries` 均按 `user_id` 隔离；读取、重命名、删除、发消息、重新生成先校验归属，不存在或属于他人统一返回 404。
-- 旧库迁移：`chat_sessions` 旧行标记 `user_id='legacy'`，每个服务首个有效访问者自动继承一次（`app_meta` 记录 `legacy_claimed_at`）。
-- CORS 使用白名单 + 凭证：默认允许 localhost/127.0.0.1 的 3000/8001/8002；跨机器访问在 `.env` 配置 `CORS_ORIGINS`（逗号分隔）；HTTPS 部署可设 `COOKIE_SECURE=1`。
-- 匿名 Cookie 只是隔离凭证而非登录，清 Cookie 即新身份，不能跨设备恢复。
+- CORS 使用白名单 + 凭证：默认允许 localhost/127.0.0.1 的 3000/8001/8002；跨机器访问在 `.env` 配置 `CORS_ORIGINS`（逗号分隔）；HTTPS 部署可设 `COOKIE_SECURE=1`。浏览器页面与 API 需使用同一 host（例如都用 `localhost` 或都用 `127.0.0.1`），否则 HttpOnly Cookie 不会带上；跨 host 登录同一账号仍可通过账号取回数据。
+- 首个账号继承旧数据的条件：注册前旧库里的匿名会话都视为旧数据；若已有多个账号，请用对应账号登录，游客会话仅在登录/注册时合并到当前账号。
 
 ## 原神 Agent 配置项（原神专用项使用 `GENSHIN_` 前缀）
 
@@ -76,7 +79,7 @@ backend/
 
 ## 测试
 
-- `uv run python -m unittest discover -s tests`：覆盖匿名 Cookie/CORS、旧数据继承、会话隔离与搜索转义、滚动摘要增量化与失败回退、检索缓存与来源结构、`stream_events` 正常/取消/超时/上限、重新生成、模型列表缓存等。
+- `uv run python -m unittest discover -s tests`：覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据（含旧匿名行）、账号库跨服务共享、会话隔离与搜索转义、滚动摘要增量化与失败回退、检索缓存与来源结构、`stream_events` 正常/取消/超时/上限、重新生成、模型列表缓存等。
 - 导入与静态目录检查：
   `uv run python -c "import app.main, genshin.main"`
   `uv run python -c "import app.main as m; print(m.static_dir)"`
