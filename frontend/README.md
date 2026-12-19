@@ -33,15 +33,16 @@ frontend/
 │   │   ├── global-error.tsx # 根布局错误兜底
 │   │   └── not-found.tsx    # 404 页面
 │   ├── components/
+│   │   ├── auth/            # 账号弹窗：本地用户名密码登录/注册
 │   │   ├── chat/            # 对话组件：消息、输入框、过程面板、模型选择
-│   │   └── layout/          # 应用外壳：HomeClient、侧栏、顶栏、空状态
+│   │   └── layout/          # 应用外壳：HomeClient、侧栏（含账号区）、顶栏、空状态
 │   ├── config/
 │   │   └── agents.ts        # 双 Agent 配置与接口地址
 │   ├── hooks/               # useChat 状态机
-│   ├── services/            # 接口与流式适配：http / identity / chat / events / images / models / sse / stream
+│   ├── services/            # 接口与流式适配：http / auth / identity / chat / events / images / models / sse / stream
 │   ├── utils/               # 纯工具与本地存储：会话摘要、历史转换、格式化、storage、uuid
-│   ├── styles/              # tokens / base / shell / chat / composer
-│   └── types/               # TypeScript 类型
+│   ├── styles/              # tokens / base / shell / chat / composer / auth
+│   └── types/               # TypeScript 类型（chat / auth）
 ├── next.config.ts
 ├── postcss.config.mjs
 ├── eslint.config.mjs
@@ -63,10 +64,15 @@ frontend/
 
 ### 请求与身份
 
-- 所有接口统一走 `src/services/http.ts` 的 `apiFetch(agent, path, init)`：自动拼接 `getAgentBase(agent)`、默认携带 `credentials: "include"`、解析非 2xx 的 `detail` / `message` 文案，并统一网络失败与超时提示。
-- 页面启动时 `useChat` 先 `await ensureIdentity()`：调用一次 `GET /api/v1/identity` 建立 `agent0_uid` HttpOnly Cookie，先请求 8001，失败回退 8002；全部失败时记录错误并允许页面继续。
-- Cookie 按 host 共享，开发时必须保持 `localhost` 或 `127.0.0.1` 一致；其他来源需在后端 `CORS_ORIGINS` 白名单中配置，否则跨端口请求拿不到身份 Cookie。
-- 会话与消息按匿名 Cookie 用户隔离；清 Cookie 等同新身份，无法跨设备恢复。
+- 所有接口统一走 `src/services/http.ts`：
+  - `apiFetch(agent, path, init)`：按 Agent 拼接 `getAgentBase(agent)`、默认携带 `credentials: "include"`、解析非 2xx 的 `detail` / `message` 文案，并统一网络失败与超时提示。
+  - `apiFetchAnyAgent(path, init)`：账号/身份类公共接口按 8001、8002 顺序尝试，仅网络失败或超时回退下一个服务，4xx/5xx 业务错误与主动中止直接抛出。
+- 页面启动时 `useChat` 先 `await ensureIdentity()`：调用 `GET /api/v1/identity` 建立游客 Cookie `agent0_uid` 并解析当前登录态（`{ok, authenticated, user}`）；全部失败时按游客继续运行。
+- 登录/注册/退出由 `src/services/auth.ts` 调用 `POST /api/v1/auth/login|register|logout`（登录态查询与 `/identity` 同源）。账号库与登录 Cookie `agent0_session` 由两个服务共用并在各页面 8001/8002 间共享；同一账号在任意浏览器/设备登录都能读取绑定的历史会话。
+- 侧栏账号区展示登录状态：游客显示「游客试用中」与「登录 / 注册」入口，登录后显示用户名与退出按钮；生成回答期间禁止切换账号。账号弹窗（`components/auth/AuthDialog.tsx`）负责本地表单校验并展示后端错误文案（如用户名或密码错误、用户名已被占用）。
+- 游客试用再合并：未登录也可以正常聊天；登录/注册成功后 `useChat.applyIdentity` 会用新身份重新拉取两个 Agent 的会话列表并加载匹配会话。首个注册账号还会一次性继承旧库历史；本机游客会话由后端合并进账号。
+- 身份切换后会重置 `localStorage` 中不匹配当前身份的 `thread_id`：若账号下没有该会话则生成新 UUID，避免向上一身份的会话发消息导致 404。
+- Cookie 按 host 共享，开发时必须保持页面与 API 的 `localhost` 或 `127.0.0.1` 一致；其他来源需在后端 `CORS_ORIGINS` 白名单中配置。清 Cookie 会回到游客态，登录同一账号仍可找回账号数据；游客数据仅存在当前浏览器，未登录前清 Cookie 或换设备不会带到其他设备。
 - 图片上传只保留给私厨（`POST /api/v1/images`）；原神侧栏不显示上传入口，请求体只携带文本字段。
 
 ### 流式回答
