@@ -14,7 +14,9 @@ import {
 } from "@/services/chat";
 import {uploadImage} from "@/services/images";
 import {isAbortError} from "@/services/http";
+import {loginAccount, logoutAccount, registerAccount} from "@/services/auth";
 import {ensureIdentity} from "@/services/identity";
+import type {AuthActionResult, AuthState} from "@/types/auth";
 import type {ToolEndEvent, ToolStartEvent} from "@/services/events";
 import {historyToMessages} from "@/utils/chat-history";
 import {touchSession} from "@/utils/chat-sessions";
@@ -129,6 +131,9 @@ function finalizeStreaming(message: Message, error?: Error): Message {
 
 export function useChat() {
     const [activeAgent, setActiveAgent] = useState<AgentKey>("chef");
+    const [auth, setAuth] = useState<AuthState>({authenticated: false, user: null});
+    const [authReady, setAuthReady] = useState(false);
+    const [authBusy, setAuthBusy] = useState(false);
     const [chats, setChats] = useState<Record<AgentKey, ChatState>>(() => ({
         chef: emptyState(),
         genshin: emptyState(),
@@ -136,6 +141,8 @@ export function useChat() {
     const messageIdCounter = useRef(0);
     const chatsRef = useRef(chats);
     chatsRef.current = chats;
+    // 身份切换时递增，丢弃上一身份遗留的会话列表/历史请求结果。
+    const identityGenerationRef = useRef(0);
     // 切换会话/新建/删除时递增，丢弃已过期的历史请求结果。
     const historyRequestRef = useRef<Record<AgentKey, number>>({chef: 0, genshin: 0});
     // 会话列表/搜索请求序号，防止慢请求覆盖新结果。
@@ -214,50 +221,111 @@ export function useChat() {
         [refreshSessions]
     );
 
-    // 首次挂载：先建立匿名身份 Cookie，再拉取会话列表；
-    // 优先恢复本机上次选中的 thread_id，否则打开最新会话。
+    // 按当前身份重新加载两个 Agent 的会话列表。
+    // resetThreads=true 用于登录/注册/退出后：本机 localStorage 里的旧 thread_id
+    // 可能属于上一个身份，若账号下没有匹配会话就换新 id，避免向他人会话发消息。
+    const applyIdentity = useCallback(
+        async (nextAuth: AuthState, resetThreads: boolean) => {
+            const generation = ++identityGenerationRef.current;
+            setAuth(nextAuth);
+            historyRequestRef.current.chef += 1;
+            historyRequestRef.current.genshin += 1;
+            sessionRequestRef.current.chef += 1;
+            sessionRequestRef.current.genshin += 1;
+            const agentKeys = Object.keys(AGENTS) as AgentKey[];
+
+            setChats((prev) => {
+                const next = {...prev};
+                for (const agent of agentKeys) {
+                    next[agent] = {
+                        ...prev[agent],
+                        sessions: [],
+                        messages: [],
+                        activeTitle: "",
+                        processing: false,
+                        loadingHistory: false,
+                        sessionQuery: "",
+                    };
+                }
+                return next;
+            });
+
+            await Promise.all(
+                agentKeys.map(async (agent) => {
+                    const config = AGENTS[agent];
+                    const storedId = readStorage(config.threadStorageKey);
+                    try {
+                        const sessions = await getChatSessions(agent);
+                        if (generation !== identityGenerationRef.current) return;
+                        const matched = storedId
+                            ? sessions.find((session) => session.threadId === storedId)
+                            : undefined;
+                        const active = matched ?? sessions[0];
+                        let threadId: string;
+                        if (active) {
+                            threadId = active.threadId;
+                        } else if (!resetThreads && storedId) {
+                            threadId = storedId;
+                        } else {
+                            threadId = generateUUID();
+                        }
+                        if (threadId !== storedId) {
+                            writeStorage(config.threadStorageKey, threadId);
+                        }
+                        setChats((prev) => ({
+                            ...prev,
+                            [agent]: {
+                                ...prev[agent],
+                                sessions,
+                                threadId,
+                                activeTitle: active?.title ?? "",
+                                messages: [],
+                                loadingHistory: false,
+                                processing: false,
+                                sessionQuery: "",
+                            },
+                        }));
+                        if (active) {
+                            void loadHistory(agent, threadId);
+                        }
+                    } catch (error) {
+                        if (generation !== identityGenerationRef.current) return;
+                        console.error(`加载 ${config.name} 历史会话失败:`, error);
+                        const threadId =
+                            !resetThreads && storedId ? storedId : generateUUID();
+                        if (threadId !== storedId) {
+                            writeStorage(config.threadStorageKey, threadId);
+                        }
+                        setChats((prev) => ({
+                            ...prev,
+                            [agent]: {
+                                ...prev[agent],
+                                sessions: [],
+                                messages: [],
+                                threadId,
+                                activeTitle: "",
+                                loadingHistory: false,
+                                processing: false,
+                                sessionQuery: "",
+                            },
+                        }));
+                    }
+                })
+            );
+        },
+        [loadHistory]
+    );
+
+    // 首次挂载：先建立/恢复身份 Cookie，再按当前身份拉取会话列表；
+    // 游客保留本机上次选中的 thread_id（即使尚未落库），失效时回退到服务端最新会话。
     useEffect(() => {
         let cancelled = false;
 
-        const initAgent = async (agent: AgentKey) => {
-            const config = AGENTS[agent];
-            const storedId = readStorage(config.threadStorageKey);
-            try {
-                const sessions = await getChatSessions(agent);
-                if (cancelled) return;
-                const active =
-                    sessions.find((session) => session.threadId === storedId) ?? sessions[0];
-                const threadId = active?.threadId ?? storedId ?? generateUUID();
-                if (threadId !== storedId) {
-                    writeStorage(config.threadStorageKey, threadId);
-                }
-                setChats((prev) => ({
-                    ...prev,
-                    [agent]: {...prev[agent], sessions, threadId, activeTitle: active?.title ?? ""},
-                }));
-                if (active) {
-                    void loadHistory(agent, threadId);
-                }
-            } catch (error) {
-                if (cancelled) return;
-                console.error(`加载 ${config.name} 历史会话失败:`, error);
-                const threadId = storedId ?? generateUUID();
-                if (threadId !== storedId) {
-                    writeStorage(config.threadStorageKey, threadId);
-                }
-                setChats((prev) => ({
-                    ...prev,
-                    [agent]: {...prev[agent], threadId},
-                }));
-            }
-        };
-
         const initAgents = async () => {
-            await ensureIdentity();
+            const state = await ensureIdentity();
             if (cancelled) return;
-            await Promise.all(
-                (Object.keys(AGENTS) as AgentKey[]).map((agent) => initAgent(agent))
-            );
+            await applyIdentity(state, false);
+            if (!cancelled) setAuthReady(true);
         };
 
         void initAgents();
@@ -265,7 +333,75 @@ export function useChat() {
         return () => {
             cancelled = true;
         };
-    }, [loadHistory]);
+    }, [applyIdentity]);
+
+    const isAnyProcessing = useCallback(() => {
+        const state = chatsRef.current;
+        return state.chef.processing || state.genshin.processing;
+    }, []);
+
+    const handleLogin = useCallback(
+        async (username: string, password: string): Promise<AuthActionResult> => {
+            if (isAnyProcessing()) {
+                return {ok: false, error: "回答生成中，请先停止生成再登录。"};
+            }
+            setAuthBusy(true);
+            try {
+                const result = await loginAccount(username.trim(), password);
+                await applyIdentity({authenticated: true, user: result.user}, true);
+                return {ok: true, mergedSessions: result.mergedSessions};
+            } catch (error) {
+                return {
+                    ok: false,
+                    error: error instanceof Error ? error.message : "登录失败，请稍后重试。",
+                };
+            } finally {
+                setAuthBusy(false);
+            }
+        },
+        [applyIdentity, isAnyProcessing]
+    );
+
+    const handleRegister = useCallback(
+        async (username: string, password: string): Promise<AuthActionResult> => {
+            if (isAnyProcessing()) {
+                return {ok: false, error: "回答生成中，请先停止生成再注册。"};
+            }
+            setAuthBusy(true);
+            try {
+                const result = await registerAccount(username.trim(), password);
+                await applyIdentity({authenticated: true, user: result.user}, true);
+                return {ok: true, mergedSessions: result.mergedSessions};
+            } catch (error) {
+                return {
+                    ok: false,
+                    error: error instanceof Error ? error.message : "注册失败，请稍后重试。",
+                };
+            } finally {
+                setAuthBusy(false);
+            }
+        },
+        [applyIdentity, isAnyProcessing]
+    );
+
+    const handleLogout = useCallback(async (): Promise<AuthActionResult> => {
+        if (isAnyProcessing()) {
+            return {ok: false, error: "回答生成中，请先停止生成再退出登录。"};
+        }
+        setAuthBusy(true);
+        try {
+            await logoutAccount();
+            await applyIdentity({authenticated: false, user: null}, true);
+            return {ok: true};
+        } catch (error) {
+            return {
+                ok: false,
+                error: error instanceof Error ? error.message : "退出登录失败，请稍后重试。",
+            };
+        } finally {
+            setAuthBusy(false);
+        }
+    }, [applyIdentity, isAnyProcessing]);
 
     const addMessage = useCallback(
         (agent: AgentKey, message: Omit<Message, "id" | "timestamp">) => {
@@ -681,6 +817,10 @@ export function useChat() {
         selectedModel: current.selectedModel,
         sessionQuery: current.sessionQuery,
         threadId: current.threadId,
+        account: auth.user,
+        authenticated: auth.authenticated,
+        authReady,
+        authBusy,
         setSelectedModel,
         setSessionQuery,
         handleSend,
@@ -690,5 +830,8 @@ export function useChat() {
         handleRenameSession,
         handleRegenerate,
         stopGeneration,
+        handleLogin,
+        handleRegister,
+        handleLogout,
     };
 }
