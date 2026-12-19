@@ -37,6 +37,23 @@ export function startOfToday(): number {
     return new Date(now.getFullYear(), now.getMonth(), now.getDate()).getTime();
 }
 
+/**
+ * 消息气泡时间：今天只显示时分，跨天补日期避免看起来倒序。
+ */
+export function formatMessageTime(timestamp: number, today: number = startOfToday()): string {
+    const date = new Date(timestamp);
+    const todayDate = new Date(today);
+    const sameDay =
+        date.getFullYear() === todayDate.getFullYear() &&
+        date.getMonth() === todayDate.getMonth() &&
+        date.getDate() === todayDate.getDate();
+    if (sameDay) return formatClock(timestamp);
+    const day = `${date.getMonth() + 1}/${date.getDate()}`;
+    const year =
+        date.getFullYear() === todayDate.getFullYear() ? "" : `${date.getFullYear()}/`;
+    return `${year}${day} ${formatClock(timestamp)}`;
+}
+
 export function sessionGroupOf(timestamp: number, today: number): SessionGroupKey {
     if (timestamp >= today) return "today";
     if (timestamp >= today - 6 * DAY_MS) return "week";
@@ -48,5 +65,9 @@ export function formatSessionTime(timestamp: number, today: number): string {
     if (timestamp >= today) {
         return formatClock(timestamp);
     }
-    return date.toLocaleDateString("zh-CN", {month: "numeric", day: "numeric"});
+    const todayDate = new Date(today);
+    const day = `${date.getMonth() + 1}/${date.getDate()}`;
+    const year =
+        date.getFullYear() === todayDate.getFullYear() ? "" : `${date.getFullYear()}/`;
+    return `${year}${day}`;
 }

@@ -6,7 +6,7 @@ import {ChefHat, Compass, Loader2} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {ProcessPanel} from "@/components/chat/ProcessPanel";
-import {formatClock, formatTokenCount} from "@/utils/format";
+import {formatMessageTime, formatTokenCount} from "@/utils/format";
 import type {Message} from "@/types/chat";
 
 interface ChatMessageProps {
@@ -27,7 +27,7 @@ export function ChatMessage({
         message.thinking?.trim() || (message.steps && message.steps.length > 0)
     );
     const streaming = message.loading || message.streaming;
-    const time = formatClock(message.timestamp);
+    const time = formatMessageTime(message.timestamp);
 
     return (
         <article className={`message ${isUser ? "message--user" : "message--assistant"}`}>
