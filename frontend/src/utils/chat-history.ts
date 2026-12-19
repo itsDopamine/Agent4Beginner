@@ -43,7 +43,7 @@ export function historyToMessages(
             role: msg.role as "user" | "assistant",
             content,
             imageUrl,
-            timestamp: now - (history.length - index) * 1000,
+            timestamp: msg.timestamp,
             thinking: typeof msg.thinking === "string" ? msg.thinking : undefined,
             steps: Array.isArray(msg.steps) ? msg.steps : undefined,
             usage: parseHistoryUsage(msg.usage),

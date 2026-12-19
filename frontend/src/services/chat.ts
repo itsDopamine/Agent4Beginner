@@ -73,6 +73,7 @@ export interface ChatHistoryUsage {
 export interface ChatHistoryMessage {
     role: string;
     content: string | MessageContentPart[];
+    timestamp: number;
     thinking?: string;
     steps?: ProcessStep[];
     usage?: ChatHistoryUsage;

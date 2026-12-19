@@ -95,6 +95,7 @@ function finalizeStreaming(message: Message, error?: Error): Message {
     return {
         ...message,
         content: error ? `${message.content}\n[错误]: ${error.message}` : message.content,
+        timestamp: error ? message.timestamp : Date.now(),
         streaming: false,
         steps: message.steps?.map((step) =>
             step.status === "running" ? {...step, status: error ? "error" : "done"} : step
