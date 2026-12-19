@@ -1,38 +1,46 @@
 "use client";
 
 /**
- * 聊天输入组件：多行输入、图片选择与模型选择。
+ * 聊天输入组件：多行输入、图片选择（仅私厨）与模型选择。
+ * 生成中发送按钮切换为停止按钮，输入框保持可用。
  */
 import {useEffect, useRef, useState} from "react";
 import type {KeyboardEvent} from "react";
 import Image from "next/image";
-import {ArrowUp, Image as ImageIcon, X} from "lucide-react";
+import {ArrowUp, Image as ImageIcon, Square, X} from "lucide-react";
 import {ModelSelector} from "@/components/chat/ModelSelector";
 
 interface ChatInputProps {
     onSend: (text: string, file?: File) => void;
+    onStop?: () => void;
+    processing?: boolean;
     disabled?: boolean;
     selectedModel: string;
     onModelChange: (model: string) => void;
     agent?: "chef" | "genshin";
     placeholder?: string;
     uploadLabel?: string;
+    allowUpload?: boolean;
 }
 
 export function ChatInput({
     onSend,
+    onStop,
+    processing = false,
     disabled,
     selectedModel,
     onModelChange,
     agent = "chef",
     placeholder = "说说食材，或拍照…",
-    uploadLabel = "上传食材图片",
+    uploadLabel,
+    allowUpload = false,
 }: ChatInputProps) {
     const [text, setText] = useState("");
     const [file, setFile] = useState<File | undefined>();
     const [previewUrl, setPreviewUrl] = useState<string>();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const canUpload = allowUpload && Boolean(uploadLabel);
 
     useEffect(() => {
         return () => {
@@ -57,8 +65,10 @@ export function ChatInput({
     };
 
     const handleSend = () => {
-        if (disabled || (!text.trim() && !file)) return;
-        onSend(text.trim(), file);
+        if (disabled || processing) return;
+        const activeFile = canUpload ? file : undefined;
+        if (!text.trim() && !activeFile) return;
+        onSend(text.trim(), activeFile);
         setText("");
         resetFile();
     };
@@ -80,12 +90,12 @@ export function ChatInput({
 
     return (
         <div className="composer">
-            {file && previewUrl && (
+            {canUpload && file && previewUrl && (
                 <div className="composer__preview">
                     <div className="composer__thumb">
                         <Image
                             src={previewUrl}
-                            alt={`待上传的图片（${uploadLabel}）`}
+                            alt={`待上传的图片（${uploadLabel ?? "图片"}）`}
                             width={68}
                             height={68}
                         />
@@ -115,24 +125,28 @@ export function ChatInput({
                 />
                 <div className="composer__toolbar">
                     <div className="composer__tools">
-                        <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="tool-button"
-                            aria-label={uploadLabel}
-                            title={uploadLabel}
-                            disabled={disabled}
-                        >
-                            <ImageIcon size={18} strokeWidth={1.8}/>
-                        </button>
-                        <input
-                            type="file"
-                            ref={fileInputRef}
-                            onChange={handleFileChange}
-                            accept="image/*"
-                            className="hidden"
-                            disabled={disabled}
-                        />
+                        {canUpload && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className="tool-button"
+                                    aria-label={uploadLabel}
+                                    title={uploadLabel}
+                                    disabled={disabled}
+                                >
+                                    <ImageIcon size={18} strokeWidth={1.8}/>
+                                </button>
+                                <input
+                                    type="file"
+                                    ref={fileInputRef}
+                                    onChange={handleFileChange}
+                                    accept="image/*"
+                                    className="hidden"
+                                    disabled={disabled}
+                                />
+                            </>
+                        )}
                         <ModelSelector
                             key={agent}
                             value={selectedModel}
@@ -142,16 +156,30 @@ export function ChatInput({
                         />
                     </div>
                     <div className="composer__actions">
-                        <span className="composer__hint">Enter 发送 · Shift + Enter 换行</span>
-                        <button
-                            type="button"
-                            onClick={handleSend}
-                            disabled={disabled || (!text.trim() && !file)}
-                            className="send-button"
-                            aria-label="发送"
-                        >
-                            <ArrowUp size={18} strokeWidth={2}/>
-                        </button>
+                        <span className="composer__hint">
+                            {processing ? "生成中，可随时停止" : "Enter 发送 · Shift + Enter 换行"}
+                        </span>
+                        {processing ? (
+                            <button
+                                type="button"
+                                onClick={onStop}
+                                className="stop-button"
+                                aria-label="停止生成"
+                                title="停止生成"
+                            >
+                                <Square size={13} strokeWidth={0} fill="currentColor"/>
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={handleSend}
+                                disabled={disabled || (!text.trim() && !(canUpload && file))}
+                                className="send-button"
+                                aria-label="发送"
+                            >
+                                <ArrowUp size={18} strokeWidth={2}/>
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>

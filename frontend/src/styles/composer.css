@@ -192,6 +192,33 @@
   cursor: not-allowed;
 }
 
+.stop-button {
+  flex: none;
+  width: 36px;
+  height: 36px;
+  display: grid;
+  place-items: center;
+  border: 1px solid color-mix(in oklch, var(--accent) 45%, var(--line));
+  border-radius: 11px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) ease,
+    transform var(--duration-fast) var(--ease-out),
+    border-color var(--duration-fast) ease;
+}
+
+.stop-button:hover {
+  background: color-mix(in oklch, var(--accent) 18%, var(--surface));
+  border-color: var(--accent);
+  transform: translateY(-1px);
+}
+
+.stop-button:active {
+  transform: translateY(0);
+}
+
 /* ---------- Model selector ---------- */
 
 .model-selector {

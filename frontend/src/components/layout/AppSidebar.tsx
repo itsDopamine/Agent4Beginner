@@ -1,11 +1,12 @@
 "use client";
 
 /**
- * 历史会话侧栏：Agent 切换、新建会话、搜索与按时间分组的历史列表。
+ * 历史会话侧栏：Agent 切换、新建会话、后端搜索、重命名与按时间分组的历史列表。
  * 桌面端常驻左侧，移动端作为抽屉滑出。
  */
-import {useEffect, useMemo, useState} from "react";
-import {ChefHat, Compass, Plus, Search, Trash2, X} from "lucide-react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+import type {KeyboardEvent as ReactKeyboardEvent} from "react";
+import {ChefHat, Compass, Pencil, Plus, Search, Trash2, X} from "lucide-react";
 import {AGENT_ORDER} from "@/config/agents";
 import {formatSessionTime, sessionGroupOf, startOfToday} from "@/utils/format";
 import type {SessionGroupKey} from "@/utils/format";
@@ -17,11 +18,14 @@ const GROUP_LABELS: Record<SessionGroupKey, string> = {
     week: "近 7 天",
     older: "更早",
 };
+const SEARCH_DEBOUNCE_MS = 250;
+const RENAME_MAX_LENGTH = 60;
 
 interface AppSidebarProps {
     activeAgent: AgentKey;
     agents: Record<AgentKey, AgentConfig>;
     sessions: ChatSession[];
+    sessionQuery: string;
     activeThreadId: string;
     processing: boolean;
     open: boolean;
@@ -29,6 +33,8 @@ interface AppSidebarProps {
     onSelectSession: (threadId: string) => void;
     onNewChat: () => void;
     onDeleteSession: (threadId: string) => void;
+    onRenameSession: (threadId: string, title: string) => Promise<{ok: boolean; error?: string}>;
+    onSessionQueryChange: (query: string) => void;
     onClose: () => void;
 }
 
@@ -36,6 +42,7 @@ export function AppSidebar({
     activeAgent,
     agents,
     sessions,
+    sessionQuery,
     activeThreadId,
     processing,
     open,
@@ -43,38 +50,70 @@ export function AppSidebar({
     onSelectSession,
     onNewChat,
     onDeleteSession,
+    onRenameSession,
+    onSessionQueryChange,
     onClose,
 }: AppSidebarProps) {
-    const [query, setQuery] = useState("");
+    const [query, setQuery] = useState(sessionQuery);
+    const [editingId, setEditingId] = useState<string | null>(null);
+    const [draftTitle, setDraftTitle] = useState("");
+    const [renameError, setRenameError] = useState("");
+    const editingIdRef = useRef<string | null>(null);
+    const editInputRef = useRef<HTMLInputElement>(null);
+    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
     const config = agents[activeAgent];
     const BrandIcon = activeAgent === "chef" ? ChefHat : Compass;
 
     useEffect(() => {
         if (!open) return;
         const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") onClose();
+            if (event.key === "Escape" && !editingIdRef.current) onClose();
         };
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [open, onClose]);
 
-    const today = startOfToday();
+    useEffect(() => {
+        return () => {
+            if (debounceRef.current) clearTimeout(debounceRef.current);
+        };
+    }, []);
+
+    useEffect(() => {
+        if (!renameError) return;
+        const timer = setTimeout(() => setRenameError(""), 3200);
+        return () => clearTimeout(timer);
+    }, [renameError]);
+
+    useEffect(() => {
+        if (!editingId) return;
+        editInputRef.current?.focus();
+        editInputRef.current?.select();
+    }, [editingId]);
+
+    const handleQueryChange = (value: string) => {
+        setQuery(value);
+        setRenameError("");
+        if (debounceRef.current) clearTimeout(debounceRef.current);
+        const keyword = value.trim();
+        if (!keyword) {
+            onSessionQueryChange("");
+            return;
+        }
+        debounceRef.current = setTimeout(() => {
+            onSessionQueryChange(keyword);
+        }, SEARCH_DEBOUNCE_MS);
+    };
+
+    const today = useMemo(() => startOfToday(), []);
     const groups = useMemo(() => {
-        const normalized = query.trim().toLowerCase();
-        const filtered = [...sessions]
-            .filter(
-                (session) =>
-                    !normalized ||
-                    session.title.toLowerCase().includes(normalized) ||
-                    session.preview.toLowerCase().includes(normalized)
-            )
-            .sort((a, b) => b.updatedAt - a.updatedAt);
+        const sorted = [...sessions].sort((a, b) => b.updatedAt - a.updatedAt);
         const buckets: Record<SessionGroupKey, ChatSession[]> = {
             today: [],
             week: [],
             older: [],
         };
-        for (const session of filtered) {
+        for (const session of sorted) {
             buckets[sessionGroupOf(session.updatedAt, today)].push(session);
         }
         return GROUP_ORDER.map((key) => ({
@@ -82,7 +121,61 @@ export function AppSidebar({
             label: GROUP_LABELS[key],
             items: buckets[key],
         })).filter((group) => group.items.length > 0);
-    }, [sessions, query, today]);
+    }, [sessions, today]);
+
+    const startEditing = useCallback(
+        (session: ChatSession) => {
+            if (processing) return;
+            editingIdRef.current = session.threadId;
+            setEditingId(session.threadId);
+            setDraftTitle(session.title);
+            setRenameError("");
+        },
+        [processing]
+    );
+
+    const cancelEditing = useCallback(() => {
+        editingIdRef.current = null;
+        setEditingId(null);
+        setDraftTitle("");
+    }, []);
+
+    const saveEditing = useCallback(async () => {
+        const targetId = editingIdRef.current;
+        if (!targetId) return;
+        const target = sessions.find((session) => session.threadId === targetId);
+        const nextTitle = draftTitle.trim();
+        editingIdRef.current = null;
+        setEditingId(null);
+        setDraftTitle("");
+        if (processing || !target) return;
+        // 空标题不保存，保留原标题
+        if (!nextTitle) return;
+        if (nextTitle.length > RENAME_MAX_LENGTH) {
+            setRenameError("标题不能超过 60 个字");
+            return;
+        }
+        if (nextTitle === target.title) return;
+        const result = await onRenameSession(targetId, nextTitle);
+        if (!result.ok) {
+            setRenameError(result.error ?? "重命名会话失败");
+        }
+    }, [draftTitle, onRenameSession, processing, sessions]);
+
+    const handleEditKeyDown = (event: ReactKeyboardEvent<HTMLInputElement>) => {
+        if (event.key === "Enter") {
+            event.preventDefault();
+            if (processing) return;
+            if (!draftTitle.trim()) return;
+            void saveEditing();
+        } else if (event.key === "Escape") {
+            event.preventDefault();
+            event.stopPropagation();
+            cancelEditing();
+        }
+    };
+
+    const searching = query.trim().length > 0 || sessionQuery.trim().length > 0;
 
     return (
         <aside className={`sidebar ${open ? "is-open" : ""}`} aria-label="历史会话">
@@ -152,19 +245,25 @@ export function AppSidebar({
                         type="text"
                         className="session-search__input"
                         value={query}
-                        onChange={(event) => setQuery(event.target.value)}
-                        placeholder="搜索历史会话…"
-                        aria-label="搜索历史会话"
+                        onChange={(event) => handleQueryChange(event.target.value)}
+                        placeholder="搜索标题或消息内容…"
+                        aria-label="搜索历史会话标题或消息内容"
                     />
                 </label>
+
+                {renameError && (
+                    <p className="sidebar__error" role="alert">
+                        {renameError}
+                    </p>
+                )}
             </div>
 
             <div className="sidebar__list">
                 {groups.length === 0 ? (
                     <p className="sidebar__empty">
-                        {sessions.length === 0
-                            ? "还没有历史会话\n开始聊天后会自动保留在这里"
-                            : "没有找到匹配的会话"}
+                        {searching
+                            ? "没有找到匹配的会话"
+                            : "还没有历史会话\n开始聊天后会自动保留在这里"}
                     </p>
                 ) : (
                     groups.map((group) => (
@@ -173,46 +272,94 @@ export function AppSidebar({
                             <ul className="session-group__items">
                                 {group.items.map((session) => {
                                     const active = session.threadId === activeThreadId;
+                                    const editing = editingId === session.threadId;
                                     return (
                                         <li
                                             key={session.threadId}
-                                            className={`session-item ${active ? "is-active" : ""}`}
+                                            className={`session-item ${active ? "is-active" : ""} ${
+                                                editing ? "is-editing" : ""
+                                            }`}
                                         >
-                                            <button
-                                                type="button"
-                                                className="session-item__select"
-                                                onClick={() => {
-                                                    onSelectSession(session.threadId);
-                                                    onClose();
-                                                }}
-                                                disabled={processing}
-                                                aria-current={active ? "true" : undefined}
-                                                title={session.title}
-                                            >
-                                                <span className="session-item__title">
-                                                    {session.title}
-                                                </span>
-                                                <span className="session-item__meta">
-                                                    <span className="session-item__time">
-                                                        {formatSessionTime(session.updatedAt, today)}
+                                            {editing ? (
+                                                <div className="session-item__editing">
+                                                    <input
+                                                        ref={editInputRef}
+                                                        type="text"
+                                                        className="session-item__edit-input"
+                                                        value={draftTitle}
+                                                        onChange={(event) =>
+                                                            setDraftTitle(event.target.value)
+                                                        }
+                                                        onKeyDown={handleEditKeyDown}
+                                                        onBlur={() => {
+                                                            if (editingIdRef.current) {
+                                                                void saveEditing();
+                                                            }
+                                                        }}
+                                                        maxLength={RENAME_MAX_LENGTH}
+                                                        disabled={processing}
+                                                        aria-label="重命名会话"
+                                                        placeholder="输入会话标题"
+                                                    />
+                                                    <span className="session-item__edit-count">
+                                                        {draftTitle.trim().length}/
+                                                        {RENAME_MAX_LENGTH}
                                                     </span>
-                                                    {session.preview && (
-                                                        <span className="session-item__preview">
-                                                            · {session.preview}
+                                                </div>
+                                            ) : (
+                                                <>
+                                                    <button
+                                                        type="button"
+                                                        className="session-item__select"
+                                                        onClick={() => {
+                                                            onSelectSession(session.threadId);
+                                                            onClose();
+                                                        }}
+                                                        disabled={processing}
+                                                        aria-current={active ? "true" : undefined}
+                                                        title={session.title}
+                                                    >
+                                                        <span className="session-item__title">
+                                                            {session.title}
                                                         </span>
-                                                    )}
-                                                </span>
-                                            </button>
-                                            <button
-                                                type="button"
-                                                className="session-item__delete"
-                                                onClick={() => onDeleteSession(session.threadId)}
-                                                disabled={processing}
-                                                aria-label={`删除会话：${session.title}`}
-                                                title="删除会话"
-                                            >
-                                                <Trash2 size={14} strokeWidth={1.8}/>
-                                            </button>
+                                                        <span className="session-item__meta">
+                                                            <span className="session-item__time">
+                                                                {formatSessionTime(
+                                                                    session.updatedAt,
+                                                                    today
+                                                                )}
+                                                            </span>
+                                                            {session.preview && (
+                                                                <span className="session-item__preview">
+                                                                    · {session.preview}
+                                                                </span>
+                                                            )}
+                                                        </span>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="session-item__edit"
+                                                        onClick={() => startEditing(session)}
+                                                        disabled={processing}
+                                                        aria-label={`重命名会话：${session.title}`}
+                                                        title="重命名会话"
+                                                    >
+                                                        <Pencil size={13} strokeWidth={1.8}/>
+                                                    </button>
+                                                    <button
+                                                        type="button"
+                                                        className="session-item__delete"
+                                                        onClick={() =>
+                                                            onDeleteSession(session.threadId)
+                                                        }
+                                                        disabled={processing}
+                                                        aria-label={`删除会话：${session.title}`}
+                                                        title="删除会话"
+                                                    >
+                                                        <Trash2 size={14} strokeWidth={1.8}/>
+                                                    </button>
+                                                </>
+                                            )}
                                         </li>
                                     );
                                 })}
@@ -222,7 +369,7 @@ export function AppSidebar({
                 )}
             </div>
 
-            <p className="sidebar__footer">历史会话保存在本地服务，换端口或地址也能看到</p>
+            <p className="sidebar__footer">历史会话按浏览器身份保存在本地服务</p>
         </aside>
     );
 }

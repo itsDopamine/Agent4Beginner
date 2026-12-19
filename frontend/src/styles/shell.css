@@ -312,6 +312,17 @@
   box-shadow: 0 0 0 3px var(--sidebar-ring);
 }
 
+.sidebar__error {
+  margin: 0;
+  padding: 6px 9px;
+  border: 1px solid color-mix(in oklch, var(--sidebar-accent) 35%, transparent);
+  border-radius: 8px;
+  background: oklch(1 0 0 / 0.05);
+  color: var(--sidebar-accent);
+  font-size: 11px;
+  line-height: 1.5;
+}
+
 .sidebar__list {
   flex: 1;
   min-height: 0;
@@ -414,6 +425,49 @@
   font-weight: 600;
 }
 
+.session-item.is-editing {
+  background: oklch(1 0 0 / 0.08);
+}
+
+.session-item__editing {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 6px 5px 10px;
+}
+
+.session-item__edit-input {
+  flex: 1;
+  min-width: 0;
+  height: 30px;
+  padding: 0 8px;
+  border: 1px solid var(--sidebar-accent);
+  border-radius: 8px;
+  outline: none;
+  background: oklch(1 0 0 / 0.08);
+  color: var(--sidebar-ink);
+  font-size: 12.5px;
+  box-shadow: 0 0 0 3px var(--sidebar-ring);
+}
+
+.session-item__edit-input::placeholder {
+  color: var(--sidebar-faint);
+}
+
+.session-item__edit-input:disabled {
+  opacity: 0.55;
+  cursor: not-allowed;
+}
+
+.session-item__edit-count {
+  flex: none;
+  font-size: 10px;
+  color: var(--sidebar-faint);
+  font-variant-numeric: tabular-nums;
+}
+
 .session-item__meta {
   display: flex;
   align-items: center;
@@ -433,6 +487,25 @@
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
+}
+
+.session-item__edit {
+  flex: none;
+  width: 28px;
+  height: 28px;
+  margin-left: 2px;
+  display: grid;
+  place-items: center;
+  border: 0;
+  border-radius: 8px;
+  background: transparent;
+  color: var(--sidebar-faint);
+  cursor: pointer;
+  opacity: 0;
+  transition:
+    opacity var(--duration-fast) ease,
+    color var(--duration-fast) ease,
+    background var(--duration-fast) ease;
 }
 
 .session-item__delete {
@@ -455,16 +528,20 @@
 }
 
 .session-item:hover .session-item__delete,
-.session-item:focus-within .session-item__delete {
+.session-item:hover .session-item__edit,
+.session-item:focus-within .session-item__delete,
+.session-item:focus-within .session-item__edit {
   opacity: 1;
 }
 
-.session-item__delete:hover:not(:disabled) {
+.session-item__delete:hover:not(:disabled),
+.session-item__edit:hover:not(:disabled) {
   color: var(--sidebar-accent);
   background: oklch(1 0 0 / 0.08);
 }
 
-.session-item__delete:disabled {
+.session-item__delete:disabled,
+.session-item__edit:disabled {
   opacity: 0.3;
   cursor: not-allowed;
 }
@@ -594,7 +671,8 @@
 /* ---------- Responsive ---------- */
 
 @media (hover: none) {
-  .session-item__delete {
+  .session-item__delete,
+  .session-item__edit {
     opacity: 0.65;
   }
 }
