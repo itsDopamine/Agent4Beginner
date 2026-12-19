@@ -3,11 +3,15 @@ import os
 from fastapi import FastAPI
 from fastapi.responses import FileResponse
 from fastapi.staticfiles import StaticFiles
-from fastapi.middleware.cors import CORSMiddleware
 from app.api.v1 import chat
 from app.api.v1 import images
 from app.api.v1 import models
 from app.common.logger import setup_logging
+from shared.identity import (
+    IdentityMiddleware,
+    add_cors_middleware,
+    router as identity_router,
+)
 
 # 初始化日志配置
 setup_logging()
@@ -18,17 +22,19 @@ app = FastAPI(
     version="0.3.0"
 )
 
-# 1. 配置跨域资源共享 (CORS)
-# 插件开发中，由于请求来自浏览器扩展环境，必须正确配置 CORS
-app.add_middleware(
-    CORSMiddleware,
-    allow_origins=["*"],  # 生产环境建议指定插件的 ID 或具体域名
-    allow_credentials=True,
-    allow_methods=["*"],
-    allow_headers=["*"],
-)
+
+def _claim_legacy(user_id: str) -> int:
+    from app.agents.personal_chief import session_store
+
+    return session_store.claim_legacy(user_id)
+
+
+# 1. 身份与跨域：CORS 按白名单配置并允许携带匿名 Cookie
+app.add_middleware(IdentityMiddleware, claim_legacy=_claim_legacy)
+add_cors_middleware(app)
 
 # 2.挂载路由
+app.include_router(identity_router, prefix="/api/v1", tags=["身份"])
 app.include_router(chat.router, prefix="/api/v1", tags=["对话"])
 app.include_router(models.router, prefix="/api/v1", tags=["模型列表"])
 app.include_router(images.router, prefix="/api/v1", tags=["图片上传"])
