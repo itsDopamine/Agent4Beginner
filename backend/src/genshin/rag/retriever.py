@@ -1,19 +1,89 @@
 """在线检索：混合召回 → RRF → 可选重排 → 带来源引用的上下文。
 
 这里不调用 MinerU，也不做 OCR；素材解析早已在离线阶段完成。
+最终 hits 会在进程内 TTL+LRU 缓存，相同查询可跨轮次/请求复用。
 """
 
 from __future__ import annotations
 
+import copy
 import time
 
-from genshin.common.config import CANDIDATE_K, FUSED_K, HYBRID_ENABLED, RERANK_ENABLED, TOP_K
+from genshin.common.config import (
+    CANDIDATE_K,
+    COLLECTION_NAME,
+    EMBEDDING_MODEL,
+    FUSED_K,
+    HYBRID_ENABLED,
+    INGEST_STATE_PATH,
+    RERANK_ENABLED,
+    RERANK_MODEL,
+    RETRIEVAL_CACHE_ENABLED,
+    RETRIEVAL_CACHE_MAXSIZE,
+    RETRIEVAL_CACHE_TTL,
+    SCHEMA_VERSION,
+    TOP_K,
+)
 from genshin.common.logger import logger
 from genshin.rag.embeddings import get_embeddings
 from genshin.rag.rerank import rerank
 from genshin.rag.vectorstore import search
+from shared.cache import TTLCache
 
 LOCATION_LABELS = {"table": "表格图", "graph": "人物关系图"}
+SOURCE_SNIPPET_CHARS = 160
+MAX_RETURNED_SOURCES = 8
+
+_retrieval_cache = TTLCache(maxsize=RETRIEVAL_CACHE_MAXSIZE, ttl=RETRIEVAL_CACHE_TTL)
+
+
+def _cache_active() -> bool:
+    return RETRIEVAL_CACHE_ENABLED and _retrieval_cache.enabled
+
+
+def _index_version() -> str:
+    """由入库状态文件与 schema/切块版本派生的索引版本，入库后缓存键自动失效。"""
+    try:
+        from genshin.rag.splitters import SPLITTER_VERSION
+
+        splitter_version = SPLITTER_VERSION
+    except Exception:
+        splitter_version = "unknown"
+    try:
+        stat = INGEST_STATE_PATH.stat()
+        state_sig = f"{stat.st_mtime_ns}:{stat.st_size}"
+    except OSError:
+        state_sig = "missing"
+    return f"{COLLECTION_NAME}:{SCHEMA_VERSION}:{splitter_version}:{state_sig}"
+
+
+def _cache_key(
+    query: str,
+    top_k: int,
+    hybrid_on: bool,
+    rerank_on: bool,
+) -> tuple:
+    normalized = " ".join(query.split()).lower()
+    return (
+        normalized,
+        int(top_k),
+        bool(hybrid_on),
+        bool(rerank_on),
+        COLLECTION_NAME,
+        EMBEDDING_MODEL,
+        RERANK_MODEL,
+        _index_version(),
+    )
+
+
+def get_cache_stats() -> dict:
+    stats = _retrieval_cache.stats()
+    stats["enabled"] = _cache_active()
+    return stats
+
+
+def clear_cache() -> None:
+    _retrieval_cache.clear()
 
 
 def get_hits(
@@ -22,11 +92,27 @@ def get_hits(
     *,
     use_rerank: bool | None = None,
     hybrid: bool | None = None,
+    use_cache: bool = True,
 ) -> list[dict]:
     """检索并返回候选块；可覆盖是否启用混合检索/重排，供评估脚本对比。"""
     started = time.perf_counter()
     rerank_on = RERANK_ENABLED if use_rerank is None else use_rerank
     hybrid_on = HYBRID_ENABLED if hybrid is None else hybrid
+    cache_key = None
+    if use_cache and _cache_active():
+        cache_key = _cache_key(query, top_k, hybrid_on, rerank_on)
+        cached = _retrieval_cache.get(cache_key)
+        if cached is not None:
+            logger.info(
+                "知识库检索: query=%r mode=%s hits=%s reranked=%s 耗时=%.3fs cache=hit",
+                query,
+                "hybrid" if hybrid_on else "dense",
+                len(cached.get("hits") or []),
+                cached.get("reranked", False),
+                time.perf_counter() - started,
+            )
+            return copy.deepcopy(cached.get("hits") or [])
+
     query_vector = get_embeddings().embed_query(query)
     fetch_limit = max(FUSED_K, top_k) if rerank_on else top_k
     hits = search(
@@ -44,41 +130,91 @@ def get_hits(
             hits = ordered
             reranked = True
     hits = hits[:top_k]
+
+    cache_status = "off"
+    if cache_key is not None:
+        # 正常空结果也可缓存；启用了重排却降级为 RRF（reranked=False 且非空）不写入，
+        # 避免一次临时故障把降级结果固化 TTL 时长。
+        can_store = not rerank_on or not hits or reranked
+        if can_store:
+            _retrieval_cache.set(
+                cache_key, {"hits": copy.deepcopy(hits), "reranked": reranked}
+            )
+            cache_status = "miss(store)"
+        else:
+            cache_status = "miss(no-store)"
     logger.info(
-        "知识库检索: query=%r mode=%s hits=%s reranked=%s 耗时=%.2fs",
+        "知识库检索: query=%r mode=%s hits=%s reranked=%s 耗时=%.3fs cache=%s",
         query,
         "hybrid" if hybrid_on else "dense",
         len(hits),
         reranked,
         time.perf_counter() - started,
+        cache_status,
     )
     return hits
 
 
-def retrieve(query: str, top_k: int = TOP_K) -> str:
-    """返回可直接注入提示词的资料片段；失败时返回可读提示而非抛异常。"""
+def _location_for(doc_type: str, page: int) -> str:
+    if doc_type == "pdf" and page:
+        return f"p.{page}"
+    return LOCATION_LABELS.get(doc_type, doc_type)
+
+
+def retrieve_context(query: str, top_k: int = TOP_K) -> tuple[str, list[dict]]:
+    """返回可直接注入提示词的资料文本，以及结构化的来源列表（含片段）。"""
     try:
         hits = get_hits(query, top_k)
     except Exception as exc:
         logger.error("检索知识库失败: %s", exc)
-        return "知识库暂不可用，请检查向量库是否已初始化。"
+        return "知识库暂不可用，请检查向量库是否已初始化。", []
 
     if not hits:
-        return "知识库中没有相关内容。"
+        return "知识库中没有相关内容。", []
 
-    blocks = []
-    seen: set[str] = set()
+    blocks: list[str] = []
+    sources: list[dict] = []
+    seen_content: set[str] = set()
+    seen_sources: set[tuple] = set()
     for hit in hits:
-        content = hit.get("content", "").strip()
-        if not content or content in seen:
+        content = str(hit.get("content", "")).strip()
+        if not content or content in seen_content:
             continue
-        seen.add(content)
-        source = hit.get("source", "未知来源")
-        page = hit.get("page", 0)
-        doc_type = hit.get("doc_type", "pdf")
+        seen_content.add(content)
+        source = str(hit.get("source", "未知来源"))
+        doc_type = str(hit.get("doc_type", "pdf"))
+        page_value = hit.get("page", 0)
+        try:
+            page = int(page_value or 0)
+        except (TypeError, ValueError):
+            page = 0
+        location = _location_for(doc_type, page)
+        blocks.append(
+            f"【{len(blocks) + 1}】来源：{source}（{location}）\n{content}"
+        )
+        chunk_index = hit.get("chunk_index")
+        source_key = (source, location, chunk_index)
+        if source_key in seen_sources:
+            continue
+        seen_sources.add(source_key)
+        item: dict = {
+            "source": source,
+            "location": location,
+            "doc_type": doc_type,
+            "snippet": " ".join(content.split())[:SOURCE_SNIPPET_CHARS],
+        }
         if doc_type == "pdf" and page:
-            location = f"p.{page}"
-        else:
-            location = LOCATION_LABELS.get(doc_type, doc_type)
-        blocks.append(f"【{len(blocks) + 1}】来源：{source}（{location}）\n{content}")
-    return "\n\n".join(blocks) if blocks else "知识库中没有相关内容。"
+            item["page"] = page
+        if isinstance(chunk_index, int):
+            item["chunk_index"] = chunk_index
+        sources.append(item)
+
+    if not blocks:
+        return "知识库中没有相关内容。", []
+    return "\n\n".join(blocks), sources[:MAX_RETURNED_SOURCES]
+
+
+def retrieve(query: str, top_k: int = TOP_K) -> str:
+    """返回可直接注入提示词的资料片段；失败时返回可读提示而非抛异常。"""
+    text, _ = retrieve_context(query, top_k)
+    return text

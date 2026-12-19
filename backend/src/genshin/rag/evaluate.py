@@ -114,7 +114,7 @@ def _is_relevant(hit: dict, case: dict) -> bool:
 
 
 def evaluate_case(case: dict, top_k: int, **kwargs) -> tuple[bool, float, int | None]:
-    hits = get_hits(case["query"], top_k=top_k, **kwargs)
+    hits = get_hits(case["query"], top_k=top_k, use_cache=False, **kwargs)
     for rank, hit in enumerate(hits, start=1):
         if _is_relevant(hit, case):
             return True, 1.0 / rank, rank

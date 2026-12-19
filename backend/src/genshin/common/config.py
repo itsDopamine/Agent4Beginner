@@ -96,7 +96,7 @@ DEFAULT_MODEL = (
 )
 
 # 上下文管理：只压缩每次发给模型的请求，checkpoint 仍保留完整历史供前端回放。
-HISTORY_MAX_TURNS = max(0, int(os.getenv("GENSHIN_HISTORY_MAX_TURNS", "2")))
+HISTORY_MAX_TURNS = max(0, int(os.getenv("GENSHIN_HISTORY_MAX_TURNS", "4")))
 HISTORY_ANSWER_MAX_CHARS = max(0, int(os.getenv("GENSHIN_HISTORY_ANSWER_MAX_CHARS", "1200")))
 HISTORY_DIGEST_MAX_CHARS = max(0, int(os.getenv("GENSHIN_HISTORY_DIGEST_MAX_CHARS", "1000")))
 RETRIEVE_RESULT_MAX_CHARS = max(0, int(os.getenv("GENSHIN_RETRIEVE_RESULT_MAX_CHARS", "5000")))
@@ -104,3 +104,52 @@ WEB_SEARCH_MAX_CHARS = max(0, int(os.getenv("GENSHIN_WEB_SEARCH_MAX_CHARS", "200
 CURRENT_TURN_TOOL_BUDGET_CHARS = max(
     0, int(os.getenv("GENSHIN_CURRENT_TURN_TOOL_BUDGET_CHARS", "10000"))
 )
+
+# 模型调用链路：显式超时/重试、单轮调用上限、流式兜底超时与模型列表缓存。
+MODEL_TIMEOUT = max(1.0, float(os.getenv("GENSHIN_MODEL_TIMEOUT", "60")))
+MODEL_MAX_RETRIES = max(0, int(os.getenv("GENSHIN_MODEL_MAX_RETRIES", "1")))
+
+
+def _env_optional_float(name: str) -> float | None:
+    value = (os.getenv(name) or "").strip()
+    if not value:
+        return None
+    try:
+        return float(value)
+    except ValueError:
+        return None
+
+
+def _env_optional_int(name: str) -> int | None:
+    value = (os.getenv(name) or "").strip()
+    if not value:
+        return None
+    try:
+        return int(value)
+    except ValueError:
+        return None
+
+
+MODEL_TEMPERATURE = _env_optional_float("GENSHIN_MODEL_TEMPERATURE")
+MODEL_MAX_TOKENS = _env_optional_int("GENSHIN_MODEL_MAX_TOKENS")
+MAX_TOOL_CALLS_PER_TURN = max(0, int(os.getenv("GENSHIN_MAX_TOOL_CALLS_PER_TURN", "4")))
+MAX_MODEL_CALLS_PER_TURN = max(0, int(os.getenv("GENSHIN_MAX_MODEL_CALLS_PER_TURN", "6")))
+STREAM_TIMEOUT = max(1.0, float(os.getenv("GENSHIN_STREAM_TIMEOUT", "180")))
+MODELS_CACHE_TTL = max(0.0, float(os.getenv("GENSHIN_MODELS_CACHE_TTL", "300")))
+MODELS_EXCLUDE = {
+    name.strip().lower()
+    for name in (os.getenv("GENSHIN_MODELS_EXCLUDE") or "qwen-mt-flash,decision-model").split(",")
+    if name.strip()
+}
+
+# 会话内滚动摘要（LLM 增量摘要 + 近期原文混合）。
+SUMMARY_ENABLED = _env_bool("GENSHIN_SUMMARY_ENABLED", True)
+SUMMARY_MODEL = (os.getenv("GENSHIN_SUMMARY_MODEL") or "").strip()
+SUMMARY_MAX_CHARS = max(200, int(os.getenv("GENSHIN_SUMMARY_MAX_CHARS", "1000")))
+SUMMARY_MAX_TOKENS = max(128, int(os.getenv("GENSHIN_SUMMARY_MAX_TOKENS", "800")))
+SUMMARY_TIMEOUT = max(1.0, float(os.getenv("GENSHIN_SUMMARY_TIMEOUT", "30")))
+
+# 在线检索缓存：hit 结果进程内 TTL+LRU 共享；0 关闭。
+RETRIEVAL_CACHE_ENABLED = _env_bool("GENSHIN_RETRIEVAL_CACHE_ENABLED", True)
+RETRIEVAL_CACHE_TTL = max(0.0, float(os.getenv("GENSHIN_RETRIEVAL_CACHE_TTL", "1800")))
+RETRIEVAL_CACHE_MAXSIZE = max(0, int(os.getenv("GENSHIN_RETRIEVAL_CACHE_MAXSIZE", "256")))
