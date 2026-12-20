@@ -23,9 +23,10 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 
 | 能力 | 落点 | 层级 | 说明 / 演进规则 |
 | --- | --- | --- | --- |
-| 提示词分层 | `shared/capabilities/prompts.py` | 抽象+默认 | `BASE_PROMPT`（通用条款）+ `domain_prompt`（领域段）。改通用条款须同步本表。 |
+| 提示词分层 | `shared/capabilities/prompts.py` + `prompts/*.md` | 抽象+默认 | 文案外置到 `prompts/<key>.md`（`base.md` 通用 + 各模式领域段），按 `ModeConfig.key` 加载，代码侧零提示词硬编码。新增/改模式提示词只动对应 `.md`；文件缺失时领域段回退空串、基础条款回退内置兜底。读取结果缓存，`reload_prompts()` 可清缓存。 |
 | 工具注册/合并 | `shared/capabilities/tools.py` | 抽象+默认 | `merge_tools` 按名去重；`web_search` 是默认基础工具，可替换。新增基础工具改这里并登记。工具结果通过 artifact 自描述 `status/summary/total/shown`，基类只做通用透传，不写死工具名。 |
 | 文本清洗 | `shared/text.py` | 通用能力 | `clean_snippet()` 统一清洗搜索摘要里的 Markdown 图片/链接语法与裸 URL（前端 `SourceItem` 有等价兜底）；`extract_reasoning`/`extract_query` 等解析集中于此。 |
+| 来源引用编号 | `shared/capabilities/citations.py` | 通用能力 | `allocate_refs()` 给每条来源分配全局唯一编号；工具正文用 `[n]`、artifact.sources 带 `ref`，模型引用与前端展示共用同一编号。参考来源由模型引用驱动，不再展示工具候选快照。 |
 | 中间件注册/合并 | `shared/capabilities/middleware.py` | 抽象+默认 | `base_middleware`（时间戳 + `ExtraBodyMiddleware` 请求级参数注入）+ `optional_limit_middleware`（限流，env 开关）；`merge_middleware` 按 name 去重保序。 |
 | 模型工厂 | `shared/capabilities/models.py` | 抽象+默认 | `simple_model_factory` / `reasoning_model_factory`（思考字段兼容）。模式可注入自定义工厂。网关地址/密钥从 `shared/config.py` 读取，能力层不绑定具体厂商环境变量。 |
 | 请求级模型参数 | `shared/capabilities/models.py` | 抽象+默认 | `build_extra_body(**params)` 通用组装（None 省略）；`map_request_params()` 是**供应商适配层**，把应用层开关（如深度思考）映射到当前网关扩展字段。换网关只改这一个函数。 |
@@ -64,8 +65,12 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 - 2026-12-20：模式 key `lore` 全量改名为 `genshin`（含 `modes/`、`domains/`、前端 `AgentKey` 与历史消息的 agent 标签）；理由：按游戏命名便于并列扩展其他游戏 agent。工具名 `retrieve_lore`、collection、环境变量不变。影响模式：考据模式。
 - 2026-12-20：新增用户自主的深度思考开关（应用层 `enable_thinking`）—— 经 context + `ExtraBodyMiddleware` 在每次模型调用前注入 `extra_body`，同一 agent 逐请求切换、不重建；供应商参数映射集中在 `map_request_params()`，换网关只改一处。前端开关持久化到 localStorage。影响模式：全部。
 - 2026-12-20：可扩展性与鲁棒性专项——（1）通用组件/底座去除模式硬编码：过程面板标题、状态横幅、图片替代文本、上传占位文案、错误兜底统一由模式配置注入；根主题类 `theme-genshin` 更名 `theme-app`。（2）工具结果改为 artifact 自描述，`modes/base.py` 删除 `retrieve_lore`/`web_search` 分支与来源正则解析，新增工具无需改基类。（3）搜索摘要清洗下沉到 `shared/text.py::clean_snippet` 并在前端兜底，消除畸形 Markdown 图片语法。（4）供应商模型清单/网关地址集中到 `shared/config.py`；`GENSHIN_*` 工具预算变量改为通用键名（保留旧键兼容）。影响模式：全部。
+- 2026-12-20：参考来源改为**模型引用驱动**——此前回答下方的来源条是工具候选快照（与正文引用无关、检索几条就展示几条），无语义价值。现由 `shared/capabilities/citations.py` 在一次请求内分配全局唯一 `ref`：工具正文用 `[n]` 目录喂给模型、`artifact.sources` 带同一 `ref`；提示词要求模型在引用句末用 `[n]` 标注，只用真实编号；前端 `utils/citations.ts` 解析正文 `[n]`，只渲染被引用来源、无引用不显示，徽标用 `ref` 对齐正文；顶栏统计同口径。过程面板仍展示工具候选来源（区分"检索到"与"引用了"）。影响模式：全部。
+- 2026-12-20：提示词外置为文件——把原先散落在 `prompts.py`/`chef.py`/`genshin.py` 的提示词统一迁到 `prompts/<key>.md`（base + 三个模式，内容适度丰富），`build_system_prompt(..., key=)` 按 mode key 加载，删除 mode 文件里的内联常量。文件缺失时安全兜底、读取结果缓存。理由：专用模式提示词持续扩展，外置便于独立维护与版本对比。影响模式：全部。
 
 ## 5. 已知限制
+
+> 明确留待未来处理的事项统一记在根目录 `TODO.md`，不在此处堆积；当前设计下有意接受的边界才列在下方。
 
 - 异步上下文路径的 LLM 滚动摘要写入暂未实现（用规则摘要兜底）；摘要写库逻辑待后续迭代，见 `shared/capabilities/context.py` 注释。
 - 流式协议保留 `text`/events` 两种，按模式分发，未强行统一为 SSE。
