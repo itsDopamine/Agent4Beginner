@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessageChunk
 from modes.base import BaseMode, ModeConfig, StreamState
 from shared.capabilities.middleware import ExtraBodyMiddleware
 from shared.capabilities.models import build_extra_body, map_request_params
+from shared.capabilities.prompts import build_system_prompt
 
 
 class _RuntimeStub:
@@ -123,6 +124,18 @@ class TranslateChunkTests(unittest.TestCase):
             "messages", (_ai_chunk("正文", msg_id="c1"), {}), state
         )
         self.assertNotIn("thinking", [name for name, _ in events])
+
+
+class CitationPromptTests(unittest.TestCase):
+    def test_base_prompt_requires_bracketed_citations(self):
+        prompt = build_system_prompt()
+        self.assertIn("[编号]", prompt)
+        self.assertIn("真实出现的编号", prompt)
+        self.assertIn("不要编造编号", prompt)
+
+    def test_domain_prompt_is_appended(self):
+        prompt = build_system_prompt("领域段落")
+        self.assertTrue(prompt.endswith("领域段落"))
 
 
 class ExtraBodyTests(unittest.TestCase):

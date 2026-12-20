@@ -198,7 +198,8 @@ class ModeConfig:
     default_error: str = "回答失败，请稍后再试。"
 
     def system_prompt(self) -> str:
-        return build_system_prompt(self.domain_prompt)
+        # 领域段从 prompts/<key>.md 加载；domain_prompt 仅作为显式覆盖（兼容旧用法）。
+        return build_system_prompt(self.domain_prompt, key=self.key)
 
     def build_tools(self) -> list[Any]:
         return merge_tools([web_search], list(self.tools))

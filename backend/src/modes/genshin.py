@@ -69,15 +69,6 @@ class ChatContext:
     extra_body: dict[str, Any] = field(default_factory=dict)
 
 
-GENSHIN_DOMAIN_PROMPT = """你是一名提瓦特世界观考据助手，熟悉《原神》的历史、人物与剧情，尤其精通至冬与愚人众。
-回答流程：
-1. 与《原神》世界观无关的寒暄、致谢或操作类问题直接回答，不需要调用工具。
-2. 凡是涉及世界观、人物、历史、剧情的问题，必须先调用 retrieve_lore 工具检索本地资料库；检索词提炼为具体实体，不要重复检索同一问题。
-3. 优先依据检索结果作答，并在关键结论后标注来源，例如【来源：文件名 p.12】；引用只使用检索结果中真实出现的来源。
-4. 检索结果不足时可调用 web_search 补充，但要明确区分"资料库记载"和"网络信息"。
-5. 两者都找不到时，直接说明资料中没有相关记载，不要编造设定或剧情。"""
-
-
 def _genshin_middleware() -> list[Any]:
     """考据模式额外中间件工厂：仅限流；上下文裁剪由基类共享 ContextMiddleware 承担。"""
     result: list[Any] = []
@@ -105,7 +96,6 @@ GENSHIN_CONFIG: ModeConfig = replace(
     ModeConfig(key="genshin", title="提瓦特考据助手"),
     key="genshin",
     title="提瓦特考据助手",
-    domain_prompt=GENSHIN_DOMAIN_PROMPT,
     tools=(retrieve_lore,),
     extra_middleware=(_genshin_middleware,),
     model_factory=_make_genshin_model_factory(),
