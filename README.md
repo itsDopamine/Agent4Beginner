@@ -44,7 +44,7 @@
 │   │   ├── app/                    # App Router：布局、首页、错误边界、全局样式入口
 │   │   ├── components/             # auth / chat / layout / ui，组件样式使用同目录 *.module.css
 │   │   ├── styles/                 # 全局共享样式：tokens.css（设计变量）与 base.css（reset）
-│   │   ├── config/                 # agents.ts 模式配置（general / chef / lore）
+│   │   ├── config/                 # agents.ts 模式配置（general / chef / genshin）
 │   │   ├── hooks/                  # useChat 状态机
 │   │   ├── services/               # 接口与流式适配（chat / events / images / models / sse / stream）
 │   │   └── utils/  types/

@@ -24,15 +24,17 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 | 能力 | 落点 | 层级 | 说明 / 演进规则 |
 | --- | --- | --- | --- |
 | 提示词分层 | `shared/capabilities/prompts.py` | 抽象+默认 | `BASE_PROMPT`（通用条款）+ `domain_prompt`（领域段）。改通用条款须同步本表。 |
-| 工具注册/合并 | `shared/capabilities/tools.py` | 抽象+默认 | `merge_tools` 按名去重；`web_search` 是默认基础工具，可替换。新增基础工具改这里并登记。 |
+| 工具注册/合并 | `shared/capabilities/tools.py` | 抽象+默认 | `merge_tools` 按名去重；`web_search` 是默认基础工具，可替换。新增基础工具改这里并登记。工具结果通过 artifact 自描述 `status/summary/total/shown`，基类只做通用透传，不写死工具名。 |
+| 文本清洗 | `shared/text.py` | 通用能力 | `clean_snippet()` 统一清洗搜索摘要里的 Markdown 图片/链接语法与裸 URL（前端 `SourceItem` 有等价兜底）；`extract_reasoning`/`extract_query` 等解析集中于此。 |
 | 中间件注册/合并 | `shared/capabilities/middleware.py` | 抽象+默认 | `base_middleware`（时间戳 + `ExtraBodyMiddleware` 请求级参数注入）+ `optional_limit_middleware`（限流，env 开关）；`merge_middleware` 按 name 去重保序。 |
-| 模型工厂 | `shared/capabilities/models.py` | 抽象+默认 | `simple_model_factory` / `reasoning_model_factory`（思考字段兼容）。模式可注入自定义工厂。 |
+| 模型工厂 | `shared/capabilities/models.py` | 抽象+默认 | `simple_model_factory` / `reasoning_model_factory`（思考字段兼容）。模式可注入自定义工厂。网关地址/密钥从 `shared/config.py` 读取，能力层不绑定具体厂商环境变量。 |
 | 请求级模型参数 | `shared/capabilities/models.py` | 抽象+默认 | `build_extra_body(**params)` 通用组装（None 省略）；`map_request_params()` 是**供应商适配层**，把应用层开关（如深度思考）映射到当前网关扩展字段。换网关只改这一个函数。 |
+| 模型清单配置 | `shared/config.py` | 配置 | 优先展示模型、类型、排除项、结果条数、网关地址/密钥集中在 config，可由环境变量覆盖；`models_service.py` 只读配置，不在服务层写死供应商清单。 |
 | 上下文组装 | `shared/capabilities/context.py` | 抽象+默认 | `ContextMiddleware`：共享近期 N 轮 + 只注入当前模式摘要。摘要键 `(user_id,thread_id,agent)`。 |
 | 会话存储 | `shared/session_store.py` | 共享底座 | 消息/摘要带 `agent` 维度；`thread_summaries` 主键 `(thread_id,agent)`。 |
 | 统一编排 | `shared/orchestrator.py` | 共享底座 | 按 `(model,mode)` 缓存 agent、按 `stream_kind` 分发流式；模板方法 `stream()`。 |
 | 统一入口 | `server.py` | 应用 | 身份/CORS/账号/静态 + 统一路由。 |
-| 模式基类 | `modes/base.py` | 抽象 | `ModeConfig` dataclass + `BaseMode` 模板方法（`build_messages`/`invoke`/`translate` 钩子）；`get_messages` 统一还原思考/工具步骤/来源/token 用量。 |
+| 模式基类 | `modes/base.py` | 抽象 | `ModeConfig` dataclass + `BaseMode` 模板方法（`build_messages`/`invoke`/`translate_chunk` 钩子）；`get_messages` 统一还原思考/工具步骤/来源/token 用量。工具摘要通用归一：读 artifact 的 `status/summary/total/shown`，缺字段时用正文兜底，不含任何工具名分支。 |
 | 历史消息还原 | `modes/base.py` | 通用能力 | 所有模式共用一个 checkpointer，`/api/v1/chat/messages` 固定走基类读取器；按消息 `additional_kwargs.agent` 标记模式，不按线程选模式。 |
 | 模式注册表 | `modes/registry.py` | 索引 | `register`/`get_mode`/`iter_modes`，内置 general/chef/genshin。 |
 
@@ -61,6 +63,7 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 - 2026-12-20：历史消息还原下沉为通用能力——思考/工具步骤/来源/token 用量统一由 `BaseMode.get_messages` 解析，删除 `LoreMode.get_messages` 覆写；修复中间工具调用后过早清空 `step_map` 导致历史来源丢失的问题。影响模式：全部。
 - 2026-12-20：模式 key `lore` 全量改名为 `genshin`（含 `modes/`、`domains/`、前端 `AgentKey` 与历史消息的 agent 标签）；理由：按游戏命名便于并列扩展其他游戏 agent。工具名 `retrieve_lore`、collection、环境变量不变。影响模式：考据模式。
 - 2026-12-20：新增用户自主的深度思考开关（应用层 `enable_thinking`）—— 经 context + `ExtraBodyMiddleware` 在每次模型调用前注入 `extra_body`，同一 agent 逐请求切换、不重建；供应商参数映射集中在 `map_request_params()`，换网关只改一处。前端开关持久化到 localStorage。影响模式：全部。
+- 2026-12-20：可扩展性与鲁棒性专项——（1）通用组件/底座去除模式硬编码：过程面板标题、状态横幅、图片替代文本、上传占位文案、错误兜底统一由模式配置注入；根主题类 `theme-genshin` 更名 `theme-app`。（2）工具结果改为 artifact 自描述，`modes/base.py` 删除 `retrieve_lore`/`web_search` 分支与来源正则解析，新增工具无需改基类。（3）搜索摘要清洗下沉到 `shared/text.py::clean_snippet` 并在前端兜底，消除畸形 Markdown 图片语法。（4）供应商模型清单/网关地址集中到 `shared/config.py`；`GENSHIN_*` 工具预算变量改为通用键名（保留旧键兼容）。影响模式：全部。
 
 ## 5. 已知限制
 
