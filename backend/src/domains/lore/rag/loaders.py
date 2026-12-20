@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-from genshin.common.config import (
+from domains.lore.config import (
     CACHE_DIR,
     PARSE_OCR_MODE,
     PARSE_TIER,
@@ -20,7 +20,7 @@ from genshin.common.config import (
     TMP_DIR,
     VISION_MODEL,
 )
-from genshin.common.logger import logger
+from shared.common_logger import logger
 
 PARSER_VERSION = 2
 

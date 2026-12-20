@@ -10,8 +10,8 @@ import os
 
 import httpx
 
-from genshin.common.config import RERANK_MODEL, RERANK_TIMEOUT, RERANK_URL
-from genshin.common.logger import logger
+from domains.lore.config import RERANK_MODEL, RERANK_TIMEOUT, RERANK_URL
+from shared.common_logger import logger
 
 
 def rerank(query: str, hits: list[dict], top_k: int) -> list[dict] | None:

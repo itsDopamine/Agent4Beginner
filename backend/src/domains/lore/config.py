@@ -1,7 +1,8 @@
-"""原神世界观 Agent 的路径与环境配置。
+"""考据领域（lore）的路径与环境配置。
 
 后端命令仍需在 backend/ 下执行；这里从文件位置反推 backend/ 作为项目根，
 并复用同一份 backend/.env（密钥不写进代码）。
+RAG 数据放在 src/data/lore（纯 ASCII 路径，FAISS 要求）。
 """
 
 import os
@@ -11,8 +12,8 @@ from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
-GENSHIN_DIR = Path(__file__).resolve().parents[1]      # backend/src/genshin
-PROJECT_ROOT = GENSHIN_DIR.parent.parent               # backend/
+LORE_DIR = Path(__file__).resolve().parents[0]         # backend/src/domains/lore
+PROJECT_ROOT = LORE_DIR.parents[2]                     # backend/
 ENV_PATH = PROJECT_ROOT / ".env"
 
 load_dotenv(ENV_PATH)
@@ -36,11 +37,11 @@ def _default_rerank_url() -> str:
     return f"{parts.scheme}://{parts.netloc}/compatible-api/v1/reranks"
 
 
-ASSETS_DIR = GENSHIN_DIR / "assets"
-DB_DIR = GENSHIN_DIR / "db"
+ASSETS_DIR = LORE_DIR / "assets"
+DB_DIR = PROJECT_ROOT / "src" / "data" / "lore"
 CACHE_DIR = DB_DIR / "ingest_cache"
 TMP_DIR = DB_DIR / "tmp"
-CHAT_DB_PATH = DB_DIR / "genshin_chat.db"
+CHAT_DB_PATH = PROJECT_ROOT / "src" / "data" / "legacy" / "genshin_chat.db"
 INGEST_STATE_PATH = DB_DIR / "ingest_state.json"
 
 DB_DIR.mkdir(parents=True, exist_ok=True)

@@ -14,8 +14,8 @@ from time import monotonic
 import alibabacloud_oss_v2 as oss
 from fastapi import APIRouter, HTTPException, Request
 
-from app.common import config  # noqa: F401  # 导入即加载 backend/.env
-from app.common.logger import logger
+from shared import config  # noqa: F401  # 导入即加载 backend/.env
+from shared.common_logger import logger
 
 router = APIRouter()
 

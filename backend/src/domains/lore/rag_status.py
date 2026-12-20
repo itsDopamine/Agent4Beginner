@@ -7,8 +7,8 @@ OCR/入库是离线脚本的职责，服务运行时不会调用 MinerU。
 
 from fastapi import APIRouter
 
-from genshin.rag.retriever import get_cache_stats
-from genshin.rag.vectorstore import get_status
+from domains.lore.rag.retriever import get_cache_stats
+from domains.lore.rag.vectorstore import get_status
 
 router = APIRouter()
 
