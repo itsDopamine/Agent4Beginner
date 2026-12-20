@@ -39,13 +39,13 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 
 | 模式 | 人设段 | 工具 | 中间件 | 模型工厂 | stream_kind | 图片 |
 | --- | --- | --- | --- | --- | --- | --- |
-| `general` | 通用（无额外领域段） | 继承基础（web_search） | 继承基础 | simple | `text` | 否 |
-| `chef` | 私人厨师流程 | 继承基础 | 继承基础 | simple | `text` | 是 |
-| `genshin` | 提瓦特考据流程 | 基础 + `retrieve_lore`（RAG） | 基础 + ContextMiddleware + 限流 | reasoning | `events` | 否 |
+| `general` | 通用（无额外领域段） | 继承基础（web_search） | 继承基础 | reasoning | `events` | 否 |
+| `chef` | 私人厨师流程 | 继承基础 | 继承基础 | reasoning | `events` | 是 |
+| `genshin` | 提瓦特考据流程 | 基础 + `retrieve_lore`（RAG） | 基础 + ContextMiddleware + 限流 | reasoning（带超时/重试） | `events` | 否 |
 
 命名约定：模式 key 按游戏命名（当前仅 `genshin`），便于以后新增其他游戏 agent 时并列扩展；工具名 `retrieve_lore`、collection `genshin_lore`、环境变量 `GENSHIN_*` 保持不变。
 
-领域 heavy 资产（RAG 检索、来源标注、token 统计的领域逻辑）落在 `domains/genshin/`，由 `modes/genshin.py` 调用，不重写、不进基础层；但**历史回放时把这些字段还原成展示数据属于通用能力**，统一由 `modes/base.py` 的 `get_messages` 处理，各模式不再各自覆写。上下文裁剪已泛化进基础层 `shared/capabilities/context.py`（共享近期 + 只注入当前模式摘要）。`domains/chef/` 收纳图片上传，`domains/genshin/config.py` 收纳考据专用配置，二者都不是应用入口也不是编排。
+思考增量、token 用量、工具调用与来源的**流式翻译**与**历史回放**同属基础能力：`modes/base.py` 的 `translate_chunk` 统一把一次 astream 产出翻译为 `thinking / text / tool_start / tool_end / usage` 事件，`get_messages` 统一从 checkpoint 还原这些字段；所有模式默认走 `events` 流并共用这套翻译，模式只声明差异。`stream_kind` 保留 `text` 仅作兼容（裸文本流会过滤掉非 text 事件）。领域 heavy 资产（RAG 检索、来源标注的领域逻辑）落在 `domains/genshin/`，由 `modes/genshin.py` 调用；考据模式仅保留 regen 重置、取消清理、超时等专属编排，事件翻译复用基类。上下文裁剪已泛化进基础层 `shared/capabilities/context.py`（共享近期 + 只注入当前模式摘要）。`domains/chef/` 收纳图片上传，`domains/genshin/config.py` 收纳考据专用配置，二者都不是应用入口也不是编排。
 
 ## 4. 演进记录
 
