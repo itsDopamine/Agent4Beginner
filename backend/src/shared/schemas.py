@@ -20,6 +20,8 @@ class ChatRequest(BaseModel):
     model: Optional[str] = None
     image_url: Optional[str] = None
     regenerate: bool = False
+    # 深度思考开关：None=不干预（沿用模型默认），True/False=显式开/关
+    enable_thinking: Optional[bool] = None
 
 
 class ModelOption(BaseModel):
