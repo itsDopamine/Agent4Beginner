@@ -90,19 +90,33 @@
 .conversation-divider {
   display: flex;
   align-items: center;
-  gap: 12px;
+  justify-content: center;
+  gap: 14px;
   margin: 0 0 28px;
   font-size: 10.5px;
   font-weight: 600;
-  letter-spacing: 0.14em;
+  letter-spacing: 0.1em;
   color: var(--ink-faint);
 }
 
+.conversation-divider::before,
 .conversation-divider::after {
   content: "";
   flex: 1;
   height: 1px;
   background: var(--line);
+}
+
+.conversation-divider__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+
+.conversation-divider__label svg {
+  color: var(--accent);
 }
 
 .message-skeleton {

@@ -1,39 +1,61 @@
 /**
- * Agent 配置 registry：厨师与原神世界观两个独立服务。
+ * Agent 模式配置 registry：单应用、单后端、单 thread_id，三种模式共用一个工作区。
  *
- * - chef（AI 私人厨师）：默认 http://<当前页面主机>:8001，沿用 NEXT_PUBLIC_API_BASE。
- * - genshin（原神世界观考据助手）：默认 http://<当前页面主机>:8002，走 NEXT_PUBLIC_GENSHIN_API_BASE。
- * 默认跟随页面主机名（127.0.0.1 / localhost / 局域网地址），避免页面与接口跨站导致登录 Cookie 丢失；
- * 同源部署（FastAPI 托管 frontend/out）时环境变量可留空，请求走相对路径。
+ * - 所有模式请求同一个后端（默认 http://<当前页面主机>:8001，同源部署走相对路径）。
+ * - 默认 general（通用助手）；用户可在输入框的模式选择器里手动切到 chef / lore。
+ * - 新增模式只需在后端 modes/registry.py 注册、这里加一项、types/chat.ts 的 AgentKey 加字面量。
  */
 import type {AgentConfig, AgentKey} from "@/types/chat";
 
-function defaultBase(port: number): string {
+function defaultBase(): string {
     const host =
         typeof window !== "undefined" && window.location.hostname
             ? window.location.hostname
             : "localhost";
-    return `http://${host}:${port}`;
+    return `http://${host}:8001`;
 }
 
-function resolveBase(envValue: string | undefined, port: number): string {
-    // 显式空串表示同源部署，走相对路径；未设置则按当前页面主机名与默认端口拼接。
+function resolveBase(envValue: string | undefined): string {
+    // 显式空串表示同源部署，走相对路径；未设置则按当前页面主机名 + 8001 拼接。
     if (envValue !== undefined) return envValue.replace(/\/$/, "");
-    return defaultBase(port);
+    return defaultBase();
 }
 
-const CHEF_BASE = resolveBase(process.env.NEXT_PUBLIC_API_BASE, 8001);
-const GENSHIN_BASE = resolveBase(process.env.NEXT_PUBLIC_GENSHIN_API_BASE, 8002);
+// 单应用只有一个后端地址；保留 NEXT_PUBLIC_API_BASE 兼容旧部署。
+export const API_BASE = resolveBase(process.env.NEXT_PUBLIC_API_BASE);
 
 export const AGENTS: Record<AgentKey, AgentConfig> = {
+    general: {
+        key: "general",
+        name: "通用助手",
+        shortName: "通用",
+        eyebrow: "General Assistant",
+        description: "日常问答、写作与思路整理",
+        icon: "sparkles",
+        streamKind: "text",
+        supportsUpload: false,
+        supportsRegenerate: false,
+        emptyIcon: "sparkles",
+        emptyNote: "随手记",
+        emptyTitle: "今天聊点什么",
+        emptyCopy: "问一个日常问题，或让我帮你写点东西。需要专业模式时，从输入框左下角切换。",
+        steps: ["写下你的问题", "直接开始对话", "继续追问或切换模式"],
+        placeholder: "问点什么，或让我帮你写点东西…",
+        conversationLabel: "这段对话",
+        newChatLabel: "新的对话",
+        typingLabel: "正在思考…",
+        defaultMessage: "你好，简单介绍一下你自己？",
+    },
     chef: {
         key: "chef",
         name: "AI 私人厨师",
+        shortName: "私厨",
         eyebrow: "Kitchen Note",
         description: "上传食材，给你一份今晚就能开做的家常菜谱",
-        apiBase: CHEF_BASE,
-        threadStorageKey: "chef_thread_id",
-        themeClass: "theme-chef",
+        icon: "chef-hat",
+        streamKind: "text",
+        supportsUpload: true,
+        supportsRegenerate: false,
         emptyIcon: "camera",
         emptyNote: "食材照片",
         emptyTitle: "今晚吃什么",
@@ -46,14 +68,16 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
         typingLabel: "正在翻菜谱…",
         defaultMessage: "这是我冰箱里的食物，帮我看看能做什么佳肴？",
     },
-    genshin: {
-        key: "genshin",
+    lore: {
+        key: "lore",
         name: "提瓦特考据助手",
+        shortName: "考据",
         eyebrow: "Snezhnaya Archive",
         description: "基于至冬史料与原神设定集，回答你的提瓦特考据问题",
-        apiBase: GENSHIN_BASE,
-        threadStorageKey: "genshin_thread_id",
-        themeClass: "theme-genshin",
+        icon: "compass",
+        streamKind: "events",
+        supportsUpload: false,
+        supportsRegenerate: true,
         emptyIcon: "compass",
         emptyNote: "提瓦特见闻",
         emptyTitle: "向群玉阁提问",
@@ -67,8 +91,7 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
     },
 };
 
-export const AGENT_ORDER: AgentKey[] = ["chef", "genshin"];
+// 输入区模式选择器的展示顺序：默认通用排第一。
+export const AGENT_ORDER: AgentKey[] = ["general", "chef", "lore"];
 
-export function getAgentBase(key: AgentKey): string {
-    return AGENTS[key].apiBase;
-}
+export const DEFAULT_AGENT: AgentKey = "general";

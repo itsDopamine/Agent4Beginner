@@ -1,6 +1,7 @@
 /**
- * Agent 流式回答适配：根据 Agent 选择旧版文本流或结构化事件流。
+ * Agent 流式回答适配：根据模式配置选择结构化事件流或旧版文本流。
  */
+import {AGENTS} from "@/config/agents";
 import {streamChat} from "@/services/chat";
 import {streamChatEvents} from "@/services/events";
 import type {ToolEndEvent, ToolStartEvent} from "@/services/events";
@@ -36,7 +37,7 @@ export async function runAgentStream({
     signal,
     handlers,
 }: RunAgentStreamParams): Promise<void> {
-    if (agent === "genshin") {
+    if (AGENTS[agent].streamKind === "events") {
         await streamChatEvents(
             prompt,
             {

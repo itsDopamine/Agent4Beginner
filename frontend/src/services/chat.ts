@@ -1,5 +1,6 @@
 /**
- * 对话基础接口：会话列表/重命名/删除、历史读取、旧版裸文本流
+ * 对话基础接口：会话列表/重命名/删除、历史读取、旧版裸文本流。
+ * 单应用架构：所有请求走同一后端，agent 作为请求体字段决定模式。
  */
 import type {
     AgentKey,
@@ -11,28 +12,29 @@ import type {
 import {apiFetch, isAbortError, readStreamChunk, toReadableError} from "@/services/http";
 
 /**
- * 流式聊天（chef 使用的旧版协议：响应体为纯文本分片）
+ * 流式聊天（general/chef 使用的旧版协议：响应体为纯文本分片）
  */
 export async function streamChat(
     message: string,
     onChunk: (chunk: string) => void,
-    image_url?: string,
-    onError?: (error: Error) => void,
-    onComplete?: () => void,
-    threadId?: string,
-    model?: string,
-    agent: AgentKey = "chef",
+    image_url: string | undefined,
+    onError: ((error: Error) => void) | undefined,
+    onComplete: (() => void) | undefined,
+    threadId: string,
+    model: string,
+    agent: AgentKey,
     signal?: AbortSignal
 ): Promise<void> {
     try {
         const body: ChatRequest = {
             message,
+            agent,
             image_url,
             thread_id: threadId,
             ...(model ? {model} : {}),
         };
 
-        const response = await apiFetch(agent, "/api/v1/chat/stream", {
+        const response = await apiFetch("/api/v1/chat/stream", {
             method: "POST",
             body: JSON.stringify(body),
             signal,
@@ -76,6 +78,7 @@ export interface ChatHistoryMessage {
     thinking?: string;
     steps?: ProcessStep[];
     usage?: ChatHistoryUsage;
+    agent?: string;
 }
 
 interface ChatSessionRecord {
@@ -97,18 +100,15 @@ function toChatSession(record: ChatSessionRecord): ChatSession {
 }
 
 /**
- * 获取后端统一维护的历史会话列表（按更新时间倒序）
+ * 获取后端统一维护的历史会话列表（按更新时间倒序，全局单 thread 空间）
  * query 非空时走后端搜索：匹配标题、预览与消息正文
  */
-export async function getChatSessions(
-    agent: AgentKey = "chef",
-    query = ""
-): Promise<ChatSession[]> {
+export async function getChatSessions(query = ""): Promise<ChatSession[]> {
     const keyword = query.trim();
     const path = keyword
         ? `/api/v1/chat/sessions?q=${encodeURIComponent(keyword)}`
         : "/api/v1/chat/sessions";
-    const response = await apiFetch(agent, path);
+    const response = await apiFetch(path);
     const data = await response.json();
     const records: ChatSessionRecord[] = Array.isArray(data?.sessions) ? data.sessions : [];
     return records.map(toChatSession);
@@ -119,11 +119,9 @@ export async function getChatSessions(
  */
 export async function renameChatSession(
     threadId: string,
-    title: string,
-    agent: AgentKey = "chef"
+    title: string
 ): Promise<ChatSession> {
     const response = await apiFetch(
-        agent,
         `/api/v1/chat/sessions/${encodeURIComponent(threadId)}`,
         {
             method: "PATCH",
@@ -141,8 +139,8 @@ export async function renameChatSession(
 /**
  * 删除会话：后端同时清理会话摘要与 checkpoint
  */
-export async function deleteChatSession(threadId: string, agent: AgentKey = "chef"): Promise<void> {
-    await apiFetch(agent, `/api/v1/chat/sessions/${encodeURIComponent(threadId)}`, {
+export async function deleteChatSession(threadId: string): Promise<void> {
+    await apiFetch(`/api/v1/chat/sessions/${encodeURIComponent(threadId)}`, {
         method: "DELETE",
     });
 }
@@ -150,12 +148,8 @@ export async function deleteChatSession(threadId: string, agent: AgentKey = "che
 /**
  * 获取聊天历史
  */
-export async function getChatHistory(
-    threadId: string,
-    agent: AgentKey = "chef"
-): Promise<ChatHistoryMessage[]> {
+export async function getChatHistory(threadId: string): Promise<ChatHistoryMessage[]> {
     const response = await apiFetch(
-        agent,
         `/api/v1/chat/messages?thread_id=${encodeURIComponent(threadId)}`
     );
     const data = await response.json();

@@ -1,5 +1,5 @@
 /**
- * 结构化事件流（genshin）：解析 SSE 帧，分发思考、正文、工具过程与 token 用量
+ * 结构化事件流（考据模式）：解析 SSE 帧，分发思考、正文、工具过程与 token 用量
  */
 import type {
     AgentKey,
@@ -37,7 +37,7 @@ export interface ChatEventHandlers {
 }
 
 export interface StreamChatEventsOptions {
-    threadId?: string;
+    threadId: string;
     model?: string;
     agent?: AgentKey;
     regenerate?: boolean;
@@ -131,9 +131,9 @@ function dispatchEvent(
 export async function streamChatEvents(
     message: string,
     handlers: ChatEventHandlers,
-    options: StreamChatEventsOptions = {}
+    options: StreamChatEventsOptions
 ): Promise<void> {
-    const {threadId, model, agent = "genshin", regenerate = false, signal} = options;
+    const {threadId, model, agent = "lore", regenerate = false, signal} = options;
     let finished = false;
 
     const handleFrame = (frame: string) => {
@@ -145,15 +145,16 @@ export async function streamChatEvents(
     };
 
     try {
-        // 原神侧只携带文本字段；重新生成时 message 传空串，由后端读取最后一条用户提问
+        // 考据模式只携带文本字段；重新生成时 message 传空串，由后端读取最后一条用户提问
         const body: ChatRequest = {
             message: regenerate ? "" : message,
+            agent,
             thread_id: threadId,
             ...(model ? {model} : {}),
             ...(regenerate ? {regenerate: true} : {}),
         };
 
-        const response = await apiFetch(agent, "/api/v1/chat/stream/events", {
+        const response = await apiFetch("/api/v1/chat/stream/events", {
             method: "POST",
             body: JSON.stringify(body),
             signal,
