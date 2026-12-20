@@ -61,9 +61,9 @@ MILVUS_TOKEN = os.getenv("MILVUS_TOKEN") or ""
 if "://" not in MILVUS_URI:
     Path(MILVUS_URI).parent.mkdir(parents=True, exist_ok=True)
 
-# collection v2：dense + BM25 sparse；schema 变化需新建 collection（Milvus Lite 不支持修改 schema）。
+# collection：dense + BM25 sparse；schema 变化需新建 collection（Milvus Lite 不支持修改 schema）。
 SCHEMA_VERSION = 2
-COLLECTION_NAME = os.getenv("GENSHIN_COLLECTION") or "genshin_lore_v2"
+COLLECTION_NAME = os.getenv("GENSHIN_COLLECTION") or "genshin_lore"
 
 # 建库与查询必须用同一个 embedding 模型；换模型要新建 collection。
 # 模型必须来自有效免费额度来源列表（见 idoc/模型列表.json）。

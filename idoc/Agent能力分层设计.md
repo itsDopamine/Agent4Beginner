@@ -43,7 +43,7 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 | `chef` | 私人厨师流程 | 继承基础 | 继承基础 | simple | `text` | 是 |
 | `genshin` | 提瓦特考据流程 | 基础 + `retrieve_lore`（RAG） | 基础 + ContextMiddleware + 限流 | reasoning | `events` | 否 |
 
-命名约定：模式 key 按游戏命名（当前仅 `genshin`），便于以后新增其他游戏 agent 时并列扩展；工具名 `retrieve_lore`、collection `genshin_lore_v2`、环境变量 `GENSHIN_*` 保持不变。
+命名约定：模式 key 按游戏命名（当前仅 `genshin`），便于以后新增其他游戏 agent 时并列扩展；工具名 `retrieve_lore`、collection `genshin_lore`、环境变量 `GENSHIN_*` 保持不变。
 
 领域 heavy 资产（RAG 检索、来源标注、token 统计的领域逻辑）落在 `domains/genshin/`，由 `modes/genshin.py` 调用，不重写、不进基础层；但**历史回放时把这些字段还原成展示数据属于通用能力**，统一由 `modes/base.py` 的 `get_messages` 处理，各模式不再各自覆写。上下文裁剪已泛化进基础层 `shared/capabilities/context.py`（共享近期 + 只注入当前模式摘要）。`domains/chef/` 收纳图片上传，`domains/genshin/config.py` 收纳考据专用配置，二者都不是应用入口也不是编排。
 

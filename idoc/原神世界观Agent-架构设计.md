@@ -310,7 +310,7 @@ sequenceDiagram
 
 索引与检索参数：
 
-- collection 默认名 `genshin_lore_v2`（`SCHEMA_VERSION=2`），包含 `dense`（AUTOINDEX + COSINE）与 `sparse`（BM25 Function 生成 + SPARSE_INVERTED_INDEX + BM25）两路索引；建库时校验必需字段，缺字段提示重建（Milvus Lite 不支持修改 schema）。
+- collection 默认名 `genshin_lore`（`SCHEMA_VERSION=2`），包含 `dense`（AUTOINDEX + COSINE）与 `sparse`（BM25 Function 生成 + SPARSE_INVERTED_INDEX + BM25）两路索引；建库时校验必需字段，缺字段提示重建（Milvus Lite 不支持修改 schema）。
 - 检索默认走 dense + BM25 混合召回，经 `RRFRanker(k=60)` 融合：两路各取 `CANDIDATE_K=15` 候选，融合后取 `FUSED_K=10`，再经可选 `qwen3-rerank` 重排取 `TOP_K=6` 注入上下文；混合关闭或查询为空时退化为 dense 检索。
 - 重排走百炼 OpenAI 兼容端点 `/compatible-api/v1/reranks`（由 `DASHSCOPE_BASE_URL` 推导，可用 `GENSHIN_RERANK_URL` 覆盖）；超时、异常或报错返回空时自动回退 RRF 结果；`relevance_score` 仅用于请求内排序，不设跨请求绝对阈值。
 - 建库与查询必须使用同一个 embedding 模型与维度；更换模型应新建 collection 并全量重建，不做跨模型混查。
@@ -336,7 +336,7 @@ sequenceDiagram
 | `GENSHIN_VISION_MODEL` | 回退 `QWEN_OMNI_MODEL` | 关系图多模态转写模型 |
 | `GENSHIN_EMBEDDING_MODEL` | `text-embedding-v4` | 建库与查询共用的 embedding 模型 |
 | `GENSHIN_EMBEDDING_DIM` | `1024` | collection 向量维度，必须与模型一致 |
-| `GENSHIN_COLLECTION` | `genshin_lore_v2` | Milvus collection 名（schema v2） |
+| `GENSHIN_COLLECTION` | `genshin_lore` | Milvus collection 名（schema v2） |
 | `GENSHIN_HYBRID_ENABLED` | `true` | 是否启用 dense + BM25 混合检索 |
 | `GENSHIN_RRF_K` | `60` | RRF 融合常数 |
 | `GENSHIN_CANDIDATE_K` | `15` | 每路召回的候选数 |

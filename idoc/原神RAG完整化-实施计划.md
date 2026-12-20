@@ -105,7 +105,7 @@ backend/src/genshin/
 | `doc_type` | VARCHAR(32) | `pdf` / `table` / `graph` |
 | `chunk_index` | INT32 | 块序号 |
 
-- 默认 collection 名升级为 `genshin_lore_v2`（可通过 `GENSHIN_COLLECTION` 覆盖）；Milvus Lite 不支持修改 schema，写入时检测 schema 版本/字段，不匹配则拒绝并提示重建；旧 collection 在校验通过并确认后删除。
+- 默认 collection 名升级为 `genshin_lore`（可通过 `GENSHIN_COLLECTION` 覆盖）；Milvus Lite 不支持修改 schema，写入时检测 schema 版本/字段，不匹配则拒绝并提示重建；旧 collection 在校验通过并确认后删除。
 - 索引与查询共用同一 embedding 模型；换模型仍要求新建 collection 全量重建。
 - `pyproject.toml` 显式添加中文分词依赖（官方 `milvus-lite[chinese]` 对应 `jieba>=0.42`）；客户端初始化前设置 `tempfile.tempdir` 到 `genshin/db/tmp`，避免写系统临时目录。
 - 写入统一串行化（Milvus Lite 并发写不安全），入库 CLI 与在线服务不要同时打开同一 `milvus.db`（单进程文件锁）。
@@ -134,7 +134,7 @@ backend/src/genshin/
 
 | 变量 | 默认 | 用途 |
 | --- | --- | --- |
-| `GENSHIN_COLLECTION` | `genshin_lore_v2` | 新 schema 的 collection 名 |
+| `GENSHIN_COLLECTION` | `genshin_lore` | 新 schema 的 collection 名 |
 | `GENSHIN_HYBRID_ENABLED` | `true` | 是否启用 dense+sparse 混合检索；关闭则退化为 dense |
 | `GENSHIN_RRF_K` | `60` | RRF 常数 |
 | `GENSHIN_TOP_K` | `6` | 最终注入上下文块数 |
