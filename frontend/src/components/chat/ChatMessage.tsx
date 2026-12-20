@@ -9,7 +9,7 @@ import Image from "next/image";
 import {Check, Copy, Loader2, RotateCcw} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
-import {AGENTS, DEFAULT_AGENT} from "@/config/agents";
+import {AGENTS, DEFAULT_AGENT, isAgentKey} from "@/config/agents";
 import {AgentGlyph} from "@/components/chat/AgentPicker";
 import {ProcessPanel} from "@/components/chat/ProcessPanel";
 import {SourceList} from "@/components/chat/SourceList";
@@ -81,7 +81,8 @@ export function ChatMessage({
     const streaming = Boolean(message.loading || message.streaming);
     const time = formatMessageTime(message.timestamp);
     const sources = isUser ? [] : collectSources(message);
-    const agentKey: AgentKey = message.agent ?? DEFAULT_AGENT;
+    // 历史消息可能带旧模式 key（如改名前的 lore）；非法值回退到默认，避免 AGENTS[key] 为 undefined 导致整页崩溃
+    const agentKey: AgentKey = isAgentKey(message.agent) ? message.agent : DEFAULT_AGENT;
     const agentConfig = AGENTS[agentKey];
     const showActions =
         !isUser && (streaming || Boolean(message.content) || Boolean(canRegenerate));
@@ -129,7 +130,13 @@ export function ChatMessage({
                 {!isUser && message.content && (
                     <div className={cx(styles, "agent-label")}>{agentConfig.name}</div>
                 )}
-                {!isUser && <ProcessPanel message={message}/>}
+                {!isUser && (
+                    <ProcessPanel
+                        message={message}
+                        processTitle={agentConfig.processTitle}
+                        processRunningTitle={agentConfig.processRunningTitle}
+                    />
+                )}
                 {!isUser && message.streaming && !message.content && !hasProcess && (
                     <span className={cx(styles, "typing-label")}>{typingLabel}</span>
                 )}

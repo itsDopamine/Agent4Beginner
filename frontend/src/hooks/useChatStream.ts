@@ -5,7 +5,7 @@
  * 只操作消息维度状态与 abort 控制器；会话列表刷新通过传入回调完成。
  */
 import {useCallback} from "react";
-import {AGENTS} from "@/config/agents";
+import {AGENTS, isAgentKey} from "@/config/agents";
 import {uploadImage} from "@/services/images";
 import {isAbortError} from "@/services/http";
 import {runAgentStream} from "@/services/stream";
@@ -168,7 +168,7 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
             const uploadFile = config.supportsUpload ? file : undefined;
             if (!trimmedText && !uploadFile) return;
 
-            const displayText = trimmedText || "上传了一张食材图片";
+            const displayText = trimmedText || config.uploadFallbackText || "上传了一张图片";
             const prompt = trimmedText || config.defaultMessage;
 
             const controller = new AbortController();
@@ -232,11 +232,11 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
 
     const handleRegenerate = useCallback(async () => {
         const state = chatRef.current;
-        // 只有支持重新生成的模式（考据）且末条消息是该模式的助手回答时才可用
+        // 只有声明支持重新生成的模式，且末条消息是该模式的助手回答时才可用
         if (state.processing || state.messages.length === 0) return;
         const targetIndex = state.messages.length - 1;
         const target = state.messages[targetIndex];
-        const targetAgent = target.agent ?? activeAgent;
+        const targetAgent = isAgentKey(target.agent) ? target.agent : activeAgent;
         if (target.role !== "assistant" || !AGENTS[targetAgent].supportsRegenerate) return;
         const hasUserQuestion = state.messages
             .slice(0, targetIndex)

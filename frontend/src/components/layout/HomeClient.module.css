@@ -96,7 +96,7 @@
   background: var(--surface);
 }
 
-/* 资料库连接提示条（考据模式） */
+/* 模式状态提示条（如资料库连接），由模式配置驱动显示 */
 .kb-strip {
   display: flex;
   align-items: center;
