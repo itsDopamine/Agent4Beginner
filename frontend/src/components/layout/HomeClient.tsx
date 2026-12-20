@@ -67,11 +67,13 @@ export function HomeClient() {
         processing,
         loadingHistory,
         selectedModel,
+        deepThinking,
         threadId,
         account,
         authReady,
         authBusy,
         setSelectedModel,
+        setDeepThinking,
         setSessionQuery,
         handleSend,
         handleNewChat,
@@ -368,6 +370,8 @@ export function HomeClient() {
                             processing={processing}
                             selectedModel={selectedModel}
                             onModelChange={setSelectedModel}
+                            deepThinking={deepThinking}
+                            onDeepThinkingChange={setDeepThinking}
                             agent={activeAgent}
                             onAgentChange={handleAgentChange}
                             placeholder={config.placeholder}

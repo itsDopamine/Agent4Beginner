@@ -11,6 +11,8 @@ import {isAbortError} from "@/services/http";
 import {runAgentStream} from "@/services/stream";
 import type {ToolEndEvent, ToolStartEvent} from "@/services/events";
 import {touchSession} from "@/utils/chat-sessions";
+import {DEEP_THINKING_STORAGE_KEY} from "@/hooks/useChatStore";
+import {writeStorage} from "@/utils/storage";
 import {
     applyToolEnd,
     applyToolStart,
@@ -120,6 +122,14 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
         [setChat]
     );
 
+    const setDeepThinking = useCallback(
+        (enabled: boolean) => {
+            writeStorage(DEEP_THINKING_STORAGE_KEY, enabled ? "true" : "false");
+            setChat((prev) => ({...prev, deepThinking: enabled}));
+        },
+        [setChat]
+    );
+
     const stopGeneration = useCallback(() => {
         const controller = abortRef.current;
         if (!controller) return;
@@ -151,7 +161,7 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
 
             const agent = activeAgent;
             const config = AGENTS[agent];
-            const {threadId, selectedModel} = chatRef.current;
+            const {threadId, selectedModel, deepThinking} = chatRef.current;
             if (!threadId) return;
 
             const trimmedText = text.trim();
@@ -195,6 +205,7 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
                     imageUrl,
                     threadId,
                     model: selectedModel,
+                    enableThinking: deepThinking,
                     signal: controller.signal,
                     handlers: buildStreamHandlers(agent, assistantId, controller),
                 });
@@ -232,7 +243,7 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
             .some((message) => message.role === "user");
         if (!hasUserQuestion) return;
 
-        const {threadId, selectedModel} = state;
+        const {threadId, selectedModel, deepThinking} = state;
         const controller = new AbortController();
         abortRef.current = controller;
 
@@ -261,6 +272,7 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
                 prompt: "",
                 threadId,
                 model: selectedModel,
+                enableThinking: deepThinking,
                 regenerate: true,
                 signal: controller.signal,
                 handlers: buildStreamHandlers(targetAgent, assistantId, controller),
@@ -284,6 +296,7 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
 
     return {
         setSelectedModel,
+        setDeepThinking,
         handleSend,
         handleRegenerate,
         stopGeneration,

@@ -22,6 +22,7 @@ export interface RunAgentStreamParams {
     imageUrl?: string;
     threadId: string;
     model: string;
+    enableThinking?: boolean;
     regenerate?: boolean;
     signal?: AbortSignal;
     handlers: AgentStreamHandlers;
@@ -33,6 +34,7 @@ export async function runAgentStream({
     imageUrl,
     threadId,
     model,
+    enableThinking,
     regenerate = false,
     signal,
     handlers,
@@ -49,7 +51,7 @@ export async function runAgentStream({
                 onDone: () => handlers.onFinish(),
                 onError: (error) => handlers.onFinish(error),
             },
-            {threadId, model, agent, imageUrl, regenerate, signal}
+            {threadId, model, agent, imageUrl, enableThinking, regenerate, signal}
         );
         return;
     }
