@@ -76,17 +76,18 @@ frontend/
 规则：
 
 1. 动手前先执行 `git branch --show-current`；不在对应分支就先 `git switch <branch>`。
-2. 功能与业务改动只提交到对应 dev 分支：后端 `backend/` 走 `dev-back`，前端 `frontend/` 走 `dev-front`。不要在前端分支里顺手改 `backend/`，反之亦然。**版本号、版本记录、tag 属于发版动作，统一在 `master` 上做**（见规则 8），不走 dev 分支。
+2. **原则上**功能与业务改动只提交到对应 dev 分支：后端 `backend/` 走 `dev-back`，前端 `frontend/` 走 `dev-front`。不要在前端分支里顺手改 `backend/`，反之亦然。**版本号、版本记录、tag 属于发版动作，统一在 `master` 上做**（见规则 9），不走 dev 分支。前后端同时修改的需求可按下述例外流程在 `master` 上编码（见规则 7）。
 3. 根目录文档/配置与发版结果提交到 `master`，随后同步到两条 dev 分支：`git switch dev-back && git merge master`、`git switch dev-front && git merge master`。
 4. 功能完成后从 `master` 合并对应分支，保留分支上下文：`git switch master && git merge --no-ff dev-back -m "merge: 后端 <功能>"`。
 5. 同步 `master` 到 dev 分支用 merge，不要 rebase 已共享的历史。
 6. 跨端功能按「先后端、后前端」推进：后端在 `dev-back` 完成并合并到 `master` 后，`dev-front` 先 `git merge master`，再对接新接口；不要用前端分支临时改后端绕过依赖。
-7. 合并前在当前分支跑完「迭代流程」里的验证项，验证不通过不合并。
-8. **发版只在 `master` 上做**：升三处版本号（`backend/pyproject.toml` 后跑 `uv lock`、`backend/src/server.py` 的 `version=`、`frontend/package.json` 用 `npm version <版本> --no-git-tag-version`）→ 更新 `版本记录.md` → 按「迭代流程」第 4 步验证 → 提交 → `git tag -a vX.Y.Z` → `git push origin master && git push origin vX.Y.Z` → 再把 `master` merge 进两条 dev 分支并推送，让版本号在三条分支上一致。
+7. **前后端同时修改的例外流程**：为避免迭代过程中来回切换分支导致两端代码状态不一致，这类需求允许直接在 `master` 分支上编码，但**不在 `master` 上提交**。仍按「先后端、后前端」的顺序编码，并在 `master` 上跑完「迭代流程」第 4 步的全部验证；验证通过后，再分别把后端改动拿到 `dev-back`、前端改动拿到 `dev-front` 提交，各自合并回 `master`（见规则 4），最后按规则 3、5 把 `master` 同步到两条 dev 分支。切换分支前先确认工作区改动已妥善保存，避免丢失未提交内容。
+8. 合并前在当前分支跑完「迭代流程」里的验证项，验证不通过不合并。
+9. **发版只在 `master` 上做**：升三处版本号（`backend/pyproject.toml` 后跑 `uv lock`、`backend/src/server.py` 的 `version=`、`frontend/package.json` 用 `npm version <版本> --no-git-tag-version`）→ 更新 `版本记录.md` → 按「迭代流程」第 4 步验证 → 提交 → `git tag -a vX.Y.Z` → `git push origin master && git push origin vX.Y.Z` → 再把 `master` merge 进两条 dev 分支并推送，让版本号在三条分支上一致。
 
 ## 迭代流程
 
-0. **确认分支**：按上面的分支策略切到 `dev-back` / `dev-front` / `master`，一次只在一个分支上工作。
+0. **确认分支**：按上面的分支策略切到 `dev-back` / `dev-front` / `master`，一次只在一个分支上工作。前后端同时修改的需求按分支策略规则 7 可在 `master` 上编码（不提交）。
 1. **定位层**：只改 UI → 前端；只改接口/Agent/记忆 → 后端；改数据形状 → 两端一起。
 2. **后端改动顺序**：先更新 `idoc/Agent能力分层设计.md` → 共享底座 `shared/`（schemas/config/db）→ 能力扩展点 `shared/capabilities/` → 模式 `modes/` 或领域资产 `domains/` → 编排 `shared/orchestrator.py` → `server.py` 挂载（新路由必须 `include_router`）。详见 `idoc/Agent能力分层设计.md` 第 6 节新增 Agent 清单。
 3. **前端改动顺序**：`config/agents.ts`（模式 key）→ `types/chat.ts` → `services/` → `hooks/` → `components/`（含同目录 `*.module.css`）→ 需要共享样式时改 `styles/tokens.css` / `styles/base.css`。
@@ -97,7 +98,7 @@ frontend/
    - 接口：启动 8001 后 `curl --noproxy '*' http://127.0.0.1:8001/api/v1/models`，以及 `http://127.0.0.1:8001/api/v1/chat/messages?thread_id=smoke`、`http://127.0.0.1:8001/api/v1/rag/status`
    - 前端：`npx tsc --noEmit` + `npm run build`
    - 端到端：起 8001，浏览器打开 `/`，确认页面渲染、网络请求 200、无 console 报错。
-5. **提交**：**必须经用户明确确认后才能提交**；未确认时只把改动留在工作区并向用户说明。确认后按 `<type>: <中文描述>` 提交，`type` 取 `feat / fix / refactor / build / docs / chore`。一次提交只做一件事。
+5. **提交**：**必须经用户明确确认后才能提交**；未确认时只把改动留在工作区并向用户说明。确认后按 `<type>: <中文描述>` 提交，`type` 取 `feat / fix / refactor / build / docs / chore`。一次提交只做一件事。提交粒度按具体情况分析：某一端改动较多时，可按改动范围、功能适当拆成多个 commit；不要过粗也不要过细，只有几个文件改动时不必死板拆分。
 6. **同步文档**：启动方式、目录职责、接口或已知限制发生变化时，同时更新 `README.md` 与 `AGENTS.md`，避免下一位 Agent 按旧命令操作。
 
 ## 编码约定
@@ -108,6 +109,7 @@ frontend/
 - 依赖：后端用 `uv add` 并提交 `uv.lock`；前端用 `npm install` 并提交 `package-lock.json`。不要手改 lockfile。
 - notebook 保持原样，不要全量执行后提交输出，除非任务明确要求。
 - 临时文件放 `idoc/tmp/`，用完清理；方案文档放 `idoc/`。
+- 历史数据不符合新模型时，优先用一次性迁移/清洗脚本把数据规整到新结构；不在读取路径上长期保留兼容分支（如按旧 `thread_id` 前缀、缺省字段回退）来迁就旧数据。
 
 ## 禁止事项
 

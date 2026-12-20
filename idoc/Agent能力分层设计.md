@@ -31,7 +31,8 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 | 会话存储 | `shared/session_store.py` | 共享底座 | 消息/摘要带 `agent` 维度；`thread_summaries` 主键 `(thread_id,agent)`。 |
 | 统一编排 | `shared/orchestrator.py` | 共享底座 | 按 `(model,mode)` 缓存 agent、按 `stream_kind` 分发流式；模板方法 `stream()`。 |
 | 统一入口 | `server.py` | 应用 | 身份/CORS/账号/静态 + 统一路由。 |
-| 模式基类 | `modes/base.py` | 抽象 | `ModeConfig` dataclass + `BaseMode` 模板方法（`build_messages`/`invoke`/`translate` 钩子）。 |
+| 模式基类 | `modes/base.py` | 抽象 | `ModeConfig` dataclass + `BaseMode` 模板方法（`build_messages`/`invoke`/`translate` 钩子）；`get_messages` 统一还原思考/工具步骤/来源/token 用量。 |
+| 历史消息还原 | `modes/base.py` | 通用能力 | 所有模式共用一个 checkpointer，`/api/v1/chat/messages` 固定走基类读取器；按消息 `additional_kwargs.agent` 标记模式，不按线程选模式。 |
 | 模式注册表 | `modes/registry.py` | 索引 | `register`/`get_mode`/`iter_modes`，内置 general/chef/lore。 |
 
 ## 3. 具体模式与能力覆盖
@@ -42,7 +43,7 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 | `chef` | 私人厨师流程 | 继承基础 | 继承基础 | simple | `text` | 是 |
 | `lore` | 提瓦特考据流程 | 基础 + `retrieve_lore`（RAG） | 基础 + ContextMiddleware + 限流 | reasoning | `events` | 否 |
 
-领域 heavy 资产（RAG、来源标注、token 统计）落在 `domains/lore/`，由 `modes/lore.py` 调用，不重写、不进基础层；上下文裁剪已泛化进基础层 `shared/capabilities/context.py`（共享近期 + 只注入当前模式摘要）。`domains/chef/` 收纳图片上传，`domains/lore/config.py` 收纳考据专用配置，二者都不是应用入口也不是编排。
+领域 heavy 资产（RAG 检索、来源标注、token 统计的领域逻辑）落在 `domains/lore/`，由 `modes/lore.py` 调用，不重写、不进基础层；但**历史回放时把这些字段还原成展示数据属于通用能力**，统一由 `modes/base.py` 的 `get_messages` 处理，各模式不再各自覆写。上下文裁剪已泛化进基础层 `shared/capabilities/context.py`（共享近期 + 只注入当前模式摘要）。`domains/chef/` 收纳图片上传，`domains/lore/config.py` 收纳考据专用配置，二者都不是应用入口也不是编排。
 
 ## 4. 演进记录
 
@@ -50,6 +51,7 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 
 - 2026-12-20：初版。确立"基础能力=抽象扩展点"；基础工具=web_search；通用/厨师裸文本、考据 SSE；历史=共享近期+只注入当前模式摘要。
 - 2026-12-20：目录重组——删除旧 `app/`、`genshin/` 双服务骨架；领域资产迁入 `domains/{chef,lore}`；运行时数据统一到 `src/data/`（sessions.db + lore/ + legacy/）；考据模式改用共享 ContextMiddleware（摘要键含 agent，早期历史按 agent 过滤）。旧运行时测试待按新结构补写。
+- 2026-12-20：历史消息还原下沉为通用能力——思考/工具步骤/来源/token 用量统一由 `BaseMode.get_messages` 解析，删除 `LoreMode.get_messages` 覆写；修复中间工具调用后过早清空 `step_map` 导致历史来源丢失的问题。影响模式：全部。
 
 ## 5. 已知限制
 
