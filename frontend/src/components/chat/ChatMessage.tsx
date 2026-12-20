@@ -9,24 +9,23 @@ import Image from "next/image";
 import {
     BookOpen,
     Check,
-    ChefHat,
-    Compass,
     Copy,
     Loader2,
     RotateCcw,
 } from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import {AGENTS, DEFAULT_AGENT} from "@/config/agents";
+import {AgentGlyph} from "@/components/chat/AgentPicker";
 import {ProcessPanel} from "@/components/chat/ProcessPanel";
 import {SourceList} from "@/components/chat/SourceList";
 import {formatMessageTime, formatTokenCount} from "@/utils/format";
-import type {Message, ProcessSource} from "@/types/chat";
+import type {AgentKey, Message, ProcessSource} from "@/types/chat";
 import styles from "./ChatMessage.module.css";
 import {cx} from "@/utils/classes";
 
 interface ChatMessageProps {
     message: Message;
-    assistantIcon?: "chef" | "compass";
     typingLabel?: string;
     imageAlt?: string;
     canRegenerate?: boolean;
@@ -76,9 +75,8 @@ function fallbackCopyText(text: string): boolean {
 
 export function ChatMessage({
     message,
-    assistantIcon = "chef",
-    typingLabel = "正在翻菜谱…",
-    imageAlt = "食材照片",
+    typingLabel = "正在思考…",
+    imageAlt = "附件图片",
     canRegenerate = false,
     onRegenerate,
 }: ChatMessageProps) {
@@ -89,6 +87,8 @@ export function ChatMessage({
     const streaming = Boolean(message.loading || message.streaming);
     const time = formatMessageTime(message.timestamp);
     const sources = isUser ? [] : collectSources(message);
+    const agentKey: AgentKey = message.agent ?? DEFAULT_AGENT;
+    const agentConfig = AGENTS[agentKey];
     const showActions =
         !isUser && (streaming || Boolean(message.content) || Boolean(canRegenerate));
 
@@ -148,10 +148,8 @@ export function ChatMessage({
                 <div className={cx(styles, "message__avatar")} aria-hidden="true">
                     {streaming ? (
                         <Loader2 size={15} className={cx(styles, "animate-spin")}/>
-                    ) : assistantIcon === "compass" ? (
-                        <Compass size={15} strokeWidth={1.8}/>
                     ) : (
-                        <ChefHat size={15} strokeWidth={1.8}/>
+                        <AgentGlyph icon={agentConfig.icon} size={15}/>
                     )}
                 </div>
             )}
@@ -196,6 +194,10 @@ export function ChatMessage({
                 </div>
                 <div className={cx(styles, "message__meta")}>
                     <span>{time}</span>
+                    <span className={cx(styles, "agent-badge")} title={agentConfig.name}>
+                        <AgentGlyph icon={agentConfig.icon} size={11}/>
+                        {agentConfig.shortName}
+                    </span>
                     {!isUser && message.stopped && (
                         <span className={cx(styles, "message__stopped")}>已停止</span>
                     )}

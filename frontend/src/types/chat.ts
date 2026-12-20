@@ -4,6 +4,9 @@
 
 export type MessageRole = "user" | "assistant" | "system";
 
+// 模式 key：与后端 modes/registry.py 保持一致。单 thread 内可切换，消息带 agent 标签。
+export type AgentKey = "general" | "chef" | "lore";
+
 // 多模态消息内容项
 export type MessageContentPart =
     | {type: "text"; text: string}
@@ -31,6 +34,8 @@ export interface Message {
     thinking?: string;
     steps?: ProcessStep[];
     usage?: MessageUsage;
+    // 该消息所属模式（后端按 agent 标签存储）；用于在同一会话里区分不同模式的回答
+    agent?: AgentKey;
 }
 
 export type ProcessStepStatus = "running" | "done" | "error" | "cancelled";
@@ -77,9 +82,6 @@ export interface ModelOption {
     expires_at: number | null;
 }
 
-// 可切换的两个 Agent
-export type AgentKey = "chef" | "genshin";
-
 // 历史会话摘要（由后端 /chat/sessions 统一返回，本地只记录当前选中的 thread_id）
 export interface ChatSession {
     threadId: string;
@@ -89,25 +91,30 @@ export interface ChatSession {
     createdAt?: number;
 }
 
-// 对话请求参数（旧版文本流与原神事件流共用字段）
+// 对话请求参数（文本流与事件流共用；agent 决定后端使用哪个模式）
 export interface ChatRequest {
     message: string;
-    thread_id?: string;
+    thread_id: string;
+    agent: AgentKey;
     model?: string;
     image_url?: string;
     regenerate?: boolean;
 }
 
-// 每个 Agent 的展示文案、接口地址与当前会话键
+// 每个模式的展示文案与图标。所有模式共用一个后端与一个 thread_id。
 export interface AgentConfig {
     key: AgentKey;
     name: string;
+    shortName: string;
     eyebrow: string;
     description: string;
-    apiBase: string;
-    threadStorageKey: string;
-    themeClass: string;
-    emptyIcon: "camera" | "compass";
+    // 图标名，供输入区模式选择器与消息角标使用
+    icon: "sparkles" | "chef-hat" | "compass";
+    // 流式协议与能力开关：与后端 modes/registry.py 的 stream_kind 对齐
+    streamKind: "text" | "events";
+    supportsUpload: boolean;
+    supportsRegenerate: boolean;
+    emptyIcon: "camera" | "compass" | "sparkles";
     emptyNote: string;
     emptyTitle: string;
     emptyCopy: string;

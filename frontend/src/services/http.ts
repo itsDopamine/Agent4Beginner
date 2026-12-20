@@ -1,9 +1,8 @@
 /**
- * 统一请求层：拼接 Agent 后端地址、携带登录/游客身份 Cookie、解析错误文案，
+ * 统一请求层：单应用后端地址、携带登录/游客身份 Cookie、解析错误文案，
  * 并封装流式读取的空闲超时与主动中止区分。
  */
-import {AGENT_ORDER, getAgentBase} from "@/config/agents";
-import type {AgentKey} from "@/types/chat";
+import {API_BASE} from "@/config/agents";
 
 export const NETWORK_ERROR_MESSAGE = "网络连接失败，请确认后端服务已启动后重试。";
 export const TIMEOUT_ERROR_MESSAGE = "响应超时，请稍后重试。";
@@ -69,11 +68,7 @@ async function readErrorDetail(response: Response): Promise<string> {
     return "";
 }
 
-export async function apiFetch(
-    agent: AgentKey,
-    path: string,
-    init: RequestInit = {}
-): Promise<Response> {
+export async function apiFetch(path: string, init: RequestInit = {}): Promise<Response> {
     const headers = new Headers(init.headers);
     if (typeof init.body === "string" && !headers.has("Content-Type")) {
         headers.set("Content-Type", "application/json");
@@ -81,7 +76,7 @@ export async function apiFetch(
 
     let response: Response;
     try {
-        response = await fetch(`${getAgentBase(agent)}${path}`, {
+        response = await fetch(`${API_BASE}${path}`, {
             ...init,
             headers,
             credentials: init.credentials ?? "include",
@@ -104,27 +99,6 @@ export async function apiFetch(
         throw new ApiError(detail || `请求失败（HTTP ${response.status}）`, response.status);
     }
     return response;
-}
-
-/**
- * 账号/身份类公共接口：按 8001、8002 顺序尝试，只有网络失败或超时才回退下一个服务；
- * 业务错误（4xx/5xx）和主动中止原样抛出。
- */
-export async function apiFetchAnyAgent(
-    path: string,
-    init: RequestInit = {}
-): Promise<Response> {
-    let lastError: unknown = null;
-    for (const agent of AGENT_ORDER) {
-        try {
-            return await apiFetch(agent, path, init);
-        } catch (error) {
-            if (error instanceof RequestAbortedError || isAbortError(error)) throw error;
-            if (error instanceof ApiError && error.status !== undefined) throw error;
-            lastError = error;
-        }
-    }
-    throw lastError instanceof Error ? lastError : new ApiError(NETWORK_ERROR_MESSAGE);
 }
 
 export function toReadableError(error: unknown, fallback = NETWORK_ERROR_MESSAGE): Error {

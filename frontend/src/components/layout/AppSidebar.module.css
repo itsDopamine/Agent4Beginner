@@ -100,58 +100,6 @@
   padding: 4px 14px 12px;
 }
 
-.agent-tabs {
-  display: grid;
-  grid-template-columns: 1fr 1fr;
-  gap: 3px;
-  padding: 3px;
-  border: 1px solid var(--sidebar-line);
-  border-radius: 12px;
-  background: oklch(0 0 0 / 0.18);
-}
-
-.agent-tab {
-  display: inline-flex;
-  align-items: center;
-  justify-content: center;
-  gap: 6px;
-  min-width: 0;
-  height: 32px;
-  padding: 0 8px;
-  border: 0;
-  border-radius: 9px;
-  background: transparent;
-  color: var(--sidebar-muted);
-  font-size: 11.5px;
-  white-space: nowrap;
-  cursor: pointer;
-  transition:
-  background var(--duration-fast) ease,
-  color var(--duration-fast) ease;
-}
-
-.agent-tab:hover {
-  color: var(--sidebar-ink);
-}
-
-.agent-tab.is-active {
-  background: oklch(1 0 0 / 0.11);
-  color: var(--sidebar-ink);
-  box-shadow:
-  0 1px 2px rgb(0 0 0 / 0.24),
-  inset 0 0 0 1px oklch(1 0 0 / 0.06);
-}
-
-.agent-tab svg {
-  flex: none;
-  opacity: 0.9;
-}
-
-.agent-tab.is-active svg {
-  color: var(--sidebar-accent);
-  opacity: 1;
-}
-
 .sidebar__new-chat {
   display: flex;
   align-items: center;

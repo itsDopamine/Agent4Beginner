@@ -32,6 +32,12 @@ interface RawStep {
     sources?: unknown;
 }
 
+function normalizeAgent(value: unknown): AgentKey | undefined {
+    return value === "general" || value === "chef" || value === "lore"
+        ? value
+        : undefined;
+}
+
 function parseHistoryUsage(raw: ChatHistoryUsage | undefined): MessageUsage | undefined {
     if (!raw) return undefined;
     const tokenCount = (value: unknown) =>
@@ -110,10 +116,7 @@ function normalizeSteps(raw: unknown): ProcessStep[] | undefined {
     return steps.length > 0 ? steps : undefined;
 }
 
-export function historyToMessages(
-    agent: AgentKey,
-    history: ChatHistoryMessage[]
-): Message[] {
+export function historyToMessages(history: ChatHistoryMessage[]): Message[] {
     const now = Date.now();
     return history.map((msg, index) => {
         let content = "";
@@ -128,7 +131,7 @@ export function historyToMessages(
             }
         }
         return {
-            id: `history_${agent}_${index}_${now}`,
+            id: `history_${index}_${now}`,
             role: msg.role as "user" | "assistant",
             content,
             imageUrl,
@@ -136,6 +139,7 @@ export function historyToMessages(
             thinking: typeof msg.thinking === "string" ? msg.thinking : undefined,
             steps: normalizeSteps(msg.steps),
             usage: parseHistoryUsage(msg.usage),
+            agent: normalizeAgent(msg.agent),
         };
     });
 }

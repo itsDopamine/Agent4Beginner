@@ -1,15 +1,18 @@
 "use client";
 
-import {useCallback, useEffect, useRef, useState} from "react";
+import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import dynamic from "next/dynamic";
 import {ArrowDown, Loader2} from "lucide-react";
 import {ChatInput} from "@/components/chat/ChatInput";
+import {AgentGlyph} from "@/components/chat/AgentPicker";
+import {ModeSwitchNotice} from "@/components/chat/ModeSwitchNotice";
 import {AuthDialog} from "@/components/auth/AuthDialog";
 import type {AuthMode} from "@/components/auth/AuthDialog";
 import {EmptyState} from "@/components/layout/EmptyState";
 import {AppSidebar} from "@/components/layout/AppSidebar";
 import {WorkspaceHeader} from "@/components/layout/WorkspaceHeader";
 import {useChat} from "@/hooks/useChat";
+import {AGENTS, DEFAULT_AGENT} from "@/config/agents";
 import styles from "./HomeClient.module.css";
 import {cx} from "@/utils/classes";
 import type {AgentKey} from "@/types/chat";
@@ -61,6 +64,17 @@ export function HomeClient() {
     } = useChat();
 
     const config = agents[activeAgent];
+    // 会话中「已生效」的模式：取最后一条带 agent 标签的消息；空会话以默认模式为基线。
+    // 切换模式但尚未发出新消息时，activeAgent 会领先于 appliedAgent，据此提示待生效。
+    const appliedAgent = useMemo(() => {
+        for (let i = messages.length - 1; i >= 0; i -= 1) {
+            const agent = messages[i].agent;
+            if (agent) return agent;
+        }
+        return DEFAULT_AGENT;
+    }, [messages]);
+    // 空会话没有「已生效模式」：选什么模式就是本次要用的模式，不该提示待生效。
+    const modeChanged = messages.length > 0 && appliedAgent !== activeAgent;
     const scrollRef = useRef<HTMLElement>(null);
     const isNearBottomRef = useRef(true);
     const forceScrollRef = useRef(true);
@@ -139,62 +153,57 @@ export function HomeClient() {
             element.scrollTop = element.scrollHeight;
             lastScrollTopRef.current = element.scrollTop;
         }
-    }, [messages, loadingHistory, activeAgent, threadId]);
+    }, [messages, loadingHistory, threadId]);
 
     const handleAgentChange = useCallback(
         (agent: AgentKey) => {
-            resetScrollFollow();
             setActiveAgent(agent);
-            setSidebarOpen(false);
         },
-        [resetScrollFollow, setActiveAgent]
+        [setActiveAgent]
     );
 
     const handleSelectSessionClick = useCallback(
         (targetThreadId: string) => {
             resetScrollFollow();
-            handleSelectSession(activeAgent, targetThreadId);
+            handleSelectSession(targetThreadId);
         },
-        [activeAgent, handleSelectSession, resetScrollFollow]
+        [handleSelectSession, resetScrollFollow]
     );
 
     const handleNewChatClick = useCallback(() => {
         resetScrollFollow();
-        handleNewChat(activeAgent);
-    }, [activeAgent, handleNewChat, resetScrollFollow]);
+        handleNewChat();
+    }, [handleNewChat, resetScrollFollow]);
 
     const confirmDeleteSession = useCallback(
         (targetThreadId: string) => {
             if (!window.confirm("删除这条历史会话？删除后聊天记录将无法恢复。")) return;
             if (targetThreadId === threadId) resetScrollFollow();
-            void handleDeleteSession(activeAgent, targetThreadId);
+            void handleDeleteSession(targetThreadId);
         },
-        [activeAgent, handleDeleteSession, resetScrollFollow, threadId]
+        [handleDeleteSession, resetScrollFollow, threadId]
     );
 
     const handleSendMessage = useCallback(
         (text: string, file?: File) => {
             forceScrollRef.current = true;
-            void handleSend(activeAgent, text, file);
+            void handleSend(text, file);
         },
-        [activeAgent, handleSend]
+        [handleSend]
     );
 
     const handleRegenerateMessage = useCallback(() => {
         forceScrollRef.current = true;
-        void handleRegenerate(activeAgent);
-    }, [activeAgent, handleRegenerate]);
+        void handleRegenerate();
+    }, [handleRegenerate]);
 
     const showScrollButton = !isNearBottom && messages.length > 0 && !loadingHistory;
     // 用户停在上面且仍在生成时，用小红点提示有新内容
     const hasNewContent = !isNearBottom && processing;
 
     return (
-        <div className={`${cx(styles, "app-shell")} ${config.themeClass}`}>
+        <div className={`${cx(styles, "app-shell")} theme-genshin`}>
             <AppSidebar
-                key={activeAgent}
-                activeAgent={activeAgent}
-                agents={agents}
                 sessions={sessions}
                 sessionQuery={sessionQuery}
                 activeThreadId={threadId}
@@ -203,14 +212,11 @@ export function HomeClient() {
                 account={account}
                 authReady={authReady}
                 authBusy={authBusy}
-                onSelectAgent={handleAgentChange}
                 onSelectSession={handleSelectSessionClick}
                 onNewChat={handleNewChatClick}
                 onDeleteSession={confirmDeleteSession}
-                onRenameSession={(targetThreadId, title) =>
-                    handleRenameSession(activeAgent, targetThreadId, title)
-                }
-                onSessionQueryChange={(query) => setSessionQuery(activeAgent, query)}
+                onRenameSession={handleRenameSession}
+                onSessionQueryChange={setSessionQuery}
                 onOpenAuth={openAuth}
                 onLogout={handleLogout}
                 onClose={closeSidebar}
@@ -226,7 +232,6 @@ export function HomeClient() {
 
             <section className={cx(styles, "workspace")}>
                 <WorkspaceHeader
-                    config={config}
                     title={headerTitle}
                     processing={processing}
                     onOpenSidebar={() => setSidebarOpen(true)}
@@ -250,28 +255,30 @@ export function HomeClient() {
                             ) : (
                                 <div className={cx(styles, "message-list")}>
                                     <div className={cx(styles, "conversation-divider")}>
-                                        {config.conversationLabel}
+                                        <span className={cx(styles, "conversation-divider__label")}>
+                                            <AgentGlyph icon={config.icon} size={12}/>
+                                            {config.name}
+                                            {activeTitle ? ` · ${activeTitle}` : ""}
+                                        </span>
                                     </div>
                                     {messages.map((message, index) => {
                                         const isLastAssistant =
                                             message.role === "assistant" &&
                                             index === messages.length - 1 &&
                                             !message.streaming;
+                                        const messageAgent = message.agent ?? DEFAULT_AGENT;
                                         return (
                                             <ChatMessage
                                                 key={message.id}
                                                 message={message}
-                                                assistantIcon={
-                                                    activeAgent === "chef" ? "chef" : "compass"
-                                                }
-                                                typingLabel={config.typingLabel}
+                                                typingLabel={AGENTS[messageAgent].typingLabel}
                                                 imageAlt={
-                                                    activeAgent === "chef"
+                                                    messageAgent === "chef"
                                                         ? "食材照片"
                                                         : "附件图片"
                                                 }
                                                 canRegenerate={
-                                                    activeAgent === "genshin" &&
+                                                    AGENTS[messageAgent].supportsRegenerate &&
                                                     !processing &&
                                                     isLastAssistant
                                                 }
@@ -309,14 +316,22 @@ export function HomeClient() {
 
                 <div className={cx(styles, "composer-dock")}>
                     <div className={cx(styles, "composer-inner")}>
+                        {modeChanged && (
+                            <ModeSwitchNotice
+                                current={config}
+                                applied={agents[appliedAgent]}
+                                onRevert={() => handleAgentChange(appliedAgent)}
+                            />
+                        )}
                         <ChatInput
-                            key={`${activeAgent}:${threadId}`}
+                            key={threadId}
                             onSend={handleSendMessage}
-                            onStop={() => stopGeneration(activeAgent)}
+                            onStop={stopGeneration}
                             processing={processing}
                             selectedModel={selectedModel}
-                            onModelChange={(model) => setSelectedModel(activeAgent, model)}
+                            onModelChange={setSelectedModel}
                             agent={activeAgent}
+                            onAgentChange={handleAgentChange}
                             placeholder={config.placeholder}
                             uploadLabel={config.uploadLabel}
                             allowUpload={Boolean(config.uploadLabel)}

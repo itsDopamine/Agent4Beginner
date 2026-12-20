@@ -3,7 +3,7 @@
 /**
  * 空状态：用印章式图标 + 编辑式排版说明如何开始一次对话。
  */
-import {Camera, Compass} from "lucide-react";
+import {Camera, Compass, Sparkles} from "lucide-react";
 import type {AgentConfig} from "@/types/chat";
 import styles from "./EmptyState.module.css";
 import {cx} from "@/utils/classes";
@@ -18,8 +18,10 @@ export function EmptyState({config}: EmptyStateProps) {
             <div className={cx(styles, "empty-state__seal")} aria-hidden="true">
                 {config.emptyIcon === "camera" ? (
                     <Camera size={26} strokeWidth={1.6}/>
-                ) : (
+                ) : config.emptyIcon === "compass" ? (
                     <Compass size={26} strokeWidth={1.6}/>
+                ) : (
+                    <Sparkles size={26} strokeWidth={1.6}/>
                 )}
             </div>
             <p className={cx(styles, "empty-state__eyebrow")}>{config.emptyNote}</p>

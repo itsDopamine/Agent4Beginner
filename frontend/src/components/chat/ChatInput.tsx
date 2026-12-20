@@ -8,7 +8,9 @@ import {useEffect, useRef, useState} from "react";
 import type {KeyboardEvent} from "react";
 import Image from "next/image";
 import {ArrowUp, Image as ImageIcon, Square, X} from "lucide-react";
+import {AgentPicker} from "@/components/chat/AgentPicker";
 import {ModelSelector} from "@/components/chat/ModelSelector";
+import type {AgentKey} from "@/types/chat";
 import styles from "./ChatInput.module.css";
 import {cx} from "@/utils/classes";
 
@@ -19,7 +21,8 @@ interface ChatInputProps {
     disabled?: boolean;
     selectedModel: string;
     onModelChange: (model: string) => void;
-    agent?: "chef" | "genshin";
+    agent: AgentKey;
+    onAgentChange: (agent: AgentKey) => void;
     placeholder?: string;
     uploadLabel?: string;
     allowUpload?: boolean;
@@ -32,8 +35,9 @@ export function ChatInput({
     disabled,
     selectedModel,
     onModelChange,
-    agent = "chef",
-    placeholder = "说说食材，或拍照…",
+    agent,
+    onAgentChange,
+    placeholder,
     uploadLabel,
     allowUpload = false,
 }: ChatInputProps) {
@@ -127,6 +131,11 @@ export function ChatInput({
                 />
                 <div className={cx(styles, "composer__toolbar")}>
                     <div className={cx(styles, "composer__tools")}>
+                        <AgentPicker
+                            value={agent}
+                            onChange={onAgentChange}
+                            disabled={disabled}
+                        />
                         {canUpload && (
                             <>
                                 <button
@@ -150,11 +159,9 @@ export function ChatInput({
                             </>
                         )}
                         <ModelSelector
-                            key={agent}
                             value={selectedModel}
                             onChange={onModelChange}
                             disabled={disabled}
-                            agent={agent}
                         />
                     </div>
                     <div className={cx(styles, "composer__actions")}>

@@ -1,9 +1,7 @@
 /**
- * 账号接口：登录、注册、退出与登录态解析。
- * 两个服务共用账号库与同 host Cookie，请求按 8001/8002 顺序尝试，遇网络失败自动回退；
- * 后端返回的 4xx 业务错误不切换服务，直接展示给用户。
+ * 账号接口：登录、注册、退出与登录态解析。单应用后端，业务错误原样展示。
  */
-import {ApiError, NETWORK_ERROR_MESSAGE, apiFetchAnyAgent} from "@/services/http";
+import {ApiError, NETWORK_ERROR_MESSAGE, apiFetch} from "@/services/http";
 import type {AuthAccountResult, AuthState, AccountUser} from "@/types/auth";
 
 export function parseAuthState(data: unknown): AuthState {
@@ -43,7 +41,7 @@ export async function registerAccount(
     username: string,
     password: string
 ): Promise<AuthAccountResult> {
-    const response = await apiFetchAnyAgent("/api/v1/auth/register", {
+    const response = await apiFetch("/api/v1/auth/register", {
         method: "POST",
         body: JSON.stringify({username, password}),
     });
@@ -66,7 +64,7 @@ export async function loginAccount(
     username: string,
     password: string
 ): Promise<AuthAccountResult> {
-    const response = await apiFetchAnyAgent("/api/v1/auth/login", {
+    const response = await apiFetch("/api/v1/auth/login", {
         method: "POST",
         body: JSON.stringify({username, password}),
     });
@@ -82,7 +80,7 @@ export async function loginAccount(
 
 export async function logoutAccount(): Promise<void> {
     try {
-        await apiFetchAnyAgent("/api/v1/auth/logout", {method: "POST"});
+        await apiFetch("/api/v1/auth/logout", {method: "POST"});
     } catch (error) {
         if (error instanceof ApiError) throw error;
         throw new ApiError(NETWORK_ERROR_MESSAGE);

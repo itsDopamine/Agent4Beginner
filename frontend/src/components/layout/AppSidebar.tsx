@@ -6,13 +6,12 @@
  */
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import type {KeyboardEvent as ReactKeyboardEvent} from "react";
-import {ChefHat, Compass, Loader2, LogOut, Pencil, Plus, Search, Trash2, UserRound, X} from "lucide-react";
-import {AGENT_ORDER} from "@/config/agents";
+import {Loader2, LogOut, Pencil, Plus, Search, Sparkles, Trash2, UserRound, X} from "lucide-react";
 import {IconButton} from "@/components/ui/IconButton";
 import {formatSessionTime, sessionGroupOf, startOfToday} from "@/utils/format";
 import type {SessionGroupKey} from "@/utils/format";
 import type {AccountUser, AuthActionResult} from "@/types/auth";
-import type {AgentConfig, AgentKey, ChatSession} from "@/types/chat";
+import type {ChatSession} from "@/types/chat";
 import type {AuthMode} from "@/components/auth/AuthDialog";
 import styles from "./AppSidebar.module.css";
 import {cx} from "@/utils/classes";
@@ -27,8 +26,6 @@ const SEARCH_DEBOUNCE_MS = 250;
 const RENAME_MAX_LENGTH = 60;
 
 interface AppSidebarProps {
-    activeAgent: AgentKey;
-    agents: Record<AgentKey, AgentConfig>;
     sessions: ChatSession[];
     sessionQuery: string;
     activeThreadId: string;
@@ -37,7 +34,6 @@ interface AppSidebarProps {
     account: AccountUser | null;
     authReady: boolean;
     authBusy: boolean;
-    onSelectAgent: (agent: AgentKey) => void;
     onSelectSession: (threadId: string) => void;
     onNewChat: () => void;
     onDeleteSession: (threadId: string) => void;
@@ -49,8 +45,6 @@ interface AppSidebarProps {
 }
 
 export function AppSidebar({
-    activeAgent,
-    agents,
     sessions,
     sessionQuery,
     activeThreadId,
@@ -59,7 +53,6 @@ export function AppSidebar({
     account,
     authReady,
     authBusy,
-    onSelectAgent,
     onSelectSession,
     onNewChat,
     onDeleteSession,
@@ -77,8 +70,6 @@ export function AppSidebar({
     const editingIdRef = useRef<string | null>(null);
     const editInputRef = useRef<HTMLInputElement>(null);
     const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const config = agents[activeAgent];
-    const BrandIcon = activeAgent === "chef" ? ChefHat : Compass;
 
     useEffect(() => {
         if (!open) return;
@@ -212,11 +203,11 @@ export function AppSidebar({
             <div className={cx(styles, "sidebar__header")}>
                 <div className={cx(styles, "sidebar__brand")}>
                     <div className={cx(styles, "brand-mark")}>
-                        <BrandIcon size={19} strokeWidth={1.8}/>
+                        <Sparkles size={19} strokeWidth={1.8}/>
                     </div>
                     <div className={cx(styles, "sidebar__brand-text")}>
-                        <p className={cx(styles, "sidebar__eyebrow")}>{config.eyebrow}</p>
-                        <p className={cx(styles, "sidebar__name")}>{config.name}</p>
+                        <p className={cx(styles, "sidebar__eyebrow")}>Chat History</p>
+                        <p className={cx(styles, "sidebar__name")}>历史会话</p>
                     </div>
                 </div>
                 <IconButton
@@ -229,26 +220,6 @@ export function AppSidebar({
             </div>
 
             <div className={cx(styles, "sidebar__controls")}>
-                <nav className={cx(styles, "agent-tabs")} aria-label="切换 Agent">
-                    {AGENT_ORDER.map((key) => {
-                        const item = agents[key];
-                        const active = key === activeAgent;
-                        const Icon = key === "chef" ? ChefHat : Compass;
-                        return (
-                            <button
-                                key={key}
-                                type="button"
-                                className={cx(styles, "agent-tab", active && "is-active")}
-                                onClick={() => onSelectAgent(key)}
-                                aria-pressed={active}
-                            >
-                                <Icon size={14} strokeWidth={1.8}/>
-                                <span>{item.name}</span>
-                            </button>
-                        );
-                    })}
-                </nav>
-
                 <button
                     type="button"
                     className={cx(styles, "sidebar__new-chat")}
@@ -257,10 +228,10 @@ export function AppSidebar({
                         onClose();
                     }}
                     disabled={processing}
-                    title={processing ? "回答生成中，请稍候" : config.newChatLabel}
+                    title={processing ? "回答生成中，请稍候" : "新建对话"}
                 >
                     <Plus size={16} strokeWidth={2.2}/>
-                    <span>{config.newChatLabel}</span>
+                    <span>新建对话</span>
                 </button>
 
                 <label className={cx(styles, "session-search")}>

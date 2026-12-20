@@ -7,7 +7,7 @@ import {useCallback, useEffect, useRef, useState} from "react";
 import {Check, ChevronDown, RefreshCw} from "lucide-react";
 import {getModels} from "@/services/models";
 import {formatQuota, quotaWidth} from "@/utils/format";
-import type {AgentKey, ModelOption} from "@/types/chat";
+import type {ModelOption} from "@/types/chat";
 import styles from "./ModelSelector.module.css";
 import {cx} from "@/utils/classes";
 
@@ -15,10 +15,9 @@ interface ModelSelectorProps {
     value: string;
     onChange: (model: string) => void;
     disabled?: boolean;
-    agent?: AgentKey;
 }
 
-export function ModelSelector({value, onChange, disabled, agent = "chef"}: ModelSelectorProps) {
+export function ModelSelector({value, onChange, disabled}: ModelSelectorProps) {
     const [models, setModels] = useState<ModelOption[]>([]);
     const [open, setOpen] = useState(false);
     const [loading, setLoading] = useState(false);
@@ -37,7 +36,7 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
         setLoading(true);
         setError("");
         try {
-            const data = await getModels(agent, refresh);
+            const data = await getModels(refresh);
             setModels(data);
             if (!value && data.length > 0) {
                 onChange(data[0].model);
@@ -47,7 +46,7 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
         } finally {
             setLoading(false);
         }
-    }, [value, onChange, agent]);
+    }, [value, onChange]);
 
     useEffect(() => {
         void loadModels();
