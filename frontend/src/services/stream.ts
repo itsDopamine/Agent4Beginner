@@ -49,7 +49,7 @@ export async function runAgentStream({
                 onDone: () => handlers.onFinish(),
                 onError: (error) => handlers.onFinish(error),
             },
-            {threadId, model, agent, regenerate, signal}
+            {threadId, model, agent, imageUrl, regenerate, signal}
         );
         return;
     }

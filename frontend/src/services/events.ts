@@ -40,6 +40,7 @@ export interface StreamChatEventsOptions {
     threadId: string;
     model?: string;
     agent?: AgentKey;
+    imageUrl?: string;
     regenerate?: boolean;
     signal?: AbortSignal;
 }
@@ -133,7 +134,7 @@ export async function streamChatEvents(
     handlers: ChatEventHandlers,
     options: StreamChatEventsOptions
 ): Promise<void> {
-    const {threadId, model, agent = "genshin", regenerate = false, signal} = options;
+    const {threadId, model, agent = "genshin", imageUrl, regenerate = false, signal} = options;
     let finished = false;
 
     const handleFrame = (frame: string) => {
@@ -145,11 +146,12 @@ export async function streamChatEvents(
     };
 
     try {
-        // 考据模式只携带文本字段；重新生成时 message 传空串，由后端读取最后一条用户提问
+        // 所有模式统一走事件流；图片模式带 image_url，重新生成时 message 传空串
         const body: ChatRequest = {
             message: regenerate ? "" : message,
             agent,
             thread_id: threadId,
+            ...(imageUrl ? {image_url: imageUrl} : {}),
             ...(model ? {model} : {}),
             ...(regenerate ? {regenerate: true} : {}),
         };
