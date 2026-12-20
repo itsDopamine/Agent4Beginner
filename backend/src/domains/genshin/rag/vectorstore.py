@@ -2,7 +2,7 @@
 
 schema 同时包含 dense（稠密向量）与 BM25 Function 生成的 sparse（稀疏向量），
 检索走 dense + BM25 混合召回 + RRF 融合。Milvus Lite 3.x 已支持 BM25 Function
-与 hybrid_search；建库与查询共用 domains.lore.rag.embeddings。
+与 hybrid_search；建库与查询共用 domains.genshin.rag.embeddings。
 """
 
 from __future__ import annotations
@@ -12,7 +12,7 @@ import json
 import os
 from typing import Any
 
-from domains.lore.config import (
+from domains.genshin.config import (
     CANDIDATE_K,
     COLLECTION_NAME,
     EMBEDDING_DIM,

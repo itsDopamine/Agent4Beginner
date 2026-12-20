@@ -11,7 +11,7 @@ import os
 import re
 from pathlib import Path
 
-from domains.lore.config import (
+from domains.genshin.config import (
     CACHE_DIR,
     PARSE_OCR_MODE,
     PARSE_TIER,

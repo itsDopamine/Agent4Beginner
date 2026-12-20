@@ -1,9 +1,9 @@
 """离线入库 CLI。
 
-    uv run python -m domains.lore.rag.ingest --dry-run
-    uv run python -m domains.lore.rag.ingest --parts 1
-    uv run python -m domains.lore.rag.ingest --parts all --images all
-    uv run python -m domains.lore.rag.ingest --rebuild
+    uv run python -m domains.genshin.rag.ingest --dry-run
+    uv run python -m domains.genshin.rag.ingest --parts 1
+    uv run python -m domains.genshin.rag.ingest --parts all --images all
+    uv run python -m domains.genshin.rag.ingest --rebuild
 
 PDF 按 MinerU 精准解析 API 官方上限（200 页 / 200MB）自动分成 5 卷；
 解析缓存与索引版本解耦：素材与切分逻辑未变时 0 次外部解析、0 次写入。
@@ -16,7 +16,7 @@ import argparse
 import hashlib
 import json
 
-from domains.lore.config import (
+from domains.genshin.config import (
     ASSETS_DIR,
     COLLECTION_NAME,
     EMBEDDING_DIM,
@@ -25,9 +25,9 @@ from domains.lore.config import (
     SCHEMA_VERSION,
 )
 from shared.common_logger import logger, setup_logging
-from domains.lore.rag import loaders, splitters
-from domains.lore.rag.embeddings import get_embeddings
-from domains.lore.rag.vectorstore import (
+from domains.genshin.rag import loaders, splitters
+from domains.genshin.rag.embeddings import get_embeddings
+from domains.genshin.rag.vectorstore import (
     delete_by_ids,
     drop_collection,
     ensure_collection,

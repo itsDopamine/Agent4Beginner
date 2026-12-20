@@ -7,7 +7,7 @@ import os
 
 from langchain_openai import OpenAIEmbeddings
 
-from domains.lore.config import EMBEDDING_MODEL
+from domains.genshin.config import EMBEDDING_MODEL
 
 _embeddings: OpenAIEmbeddings | None = None
 

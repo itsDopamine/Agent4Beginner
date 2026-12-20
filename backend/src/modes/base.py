@@ -3,7 +3,7 @@
 - ModeConfig 是纯数据（dataclass），描述一个模式相对基础能力的差异项；
   用 dataclasses.replace 从 BASE_MODE_CONFIG 派生，零继承、零新类。
 - BaseMode 定义 stream() 模板方法骨架：build_messages → invoke(astream) → translate。
-  各模式可覆写 translate 表达事件差异；复杂模式（lore 的 RAG/取消清理/用量）
+  各模式可覆写 translate 表达事件差异；复杂模式（genshin 的 RAG/取消清理/用量）
   可覆写整个 stream，复用基类的 build_messages/invoke 辅助。
 """
 

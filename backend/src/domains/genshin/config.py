@@ -1,8 +1,8 @@
-"""考据领域（lore）的路径与环境配置。
+"""考据领域（genshin）的路径与环境配置。
 
 后端命令仍需在 backend/ 下执行；这里从文件位置反推 backend/ 作为项目根，
 并复用同一份 backend/.env（密钥不写进代码）。
-RAG 数据放在 src/data/lore（纯 ASCII 路径，FAISS 要求）。
+RAG 数据放在 src/data/genshin_lore（纯 ASCII 路径，FAISS 要求）。
 """
 
 import os
@@ -12,8 +12,8 @@ from urllib.parse import urlsplit
 
 from dotenv import load_dotenv
 
-LORE_DIR = Path(__file__).resolve().parents[0]         # backend/src/domains/lore
-PROJECT_ROOT = LORE_DIR.parents[2]                     # backend/
+GENSHIN_DIR = Path(__file__).resolve().parents[0]         # backend/src/domains/genshin
+PROJECT_ROOT = GENSHIN_DIR.parents[2]                     # backend/
 ENV_PATH = PROJECT_ROOT / ".env"
 
 load_dotenv(ENV_PATH)
@@ -37,10 +37,11 @@ def _default_rerank_url() -> str:
     return f"{parts.scheme}://{parts.netloc}/compatible-api/v1/reranks"
 
 
-ASSETS_DIR = LORE_DIR / "assets"
-DB_DIR = PROJECT_ROOT / "src" / "data" / "lore"
+ASSETS_DIR = GENSHIN_DIR / "assets"
+DB_DIR = PROJECT_ROOT / "src" / "data" / "genshin_lore"
 CACHE_DIR = DB_DIR / "ingest_cache"
 TMP_DIR = DB_DIR / "tmp"
+# 历史源库已迁移并清理，此常量保留仅为兼容旧脚本引用；当前无代码使用。
 CHAT_DB_PATH = PROJECT_ROOT / "src" / "data" / "legacy" / "genshin_chat.db"
 INGEST_STATE_PATH = DB_DIR / "ingest_state.json"
 

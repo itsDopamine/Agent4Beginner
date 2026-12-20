@@ -2,7 +2,7 @@
 
 领域 heavy 资产（RAG、思考字段、来源标注、token 统计）保留在 genshin/ 与
 shared/capabilities，此处只做编排与事件翻译，不重写检索/模型兼容逻辑。
-LoreMode 覆写 stream 以实现完整事件流，复用 BaseMode 的 get_agent/build_messages/invoke。
+GenshinMode 覆写 stream 以实现完整事件流，复用 BaseMode 的 get_agent/build_messages/invoke。
 """
 
 from __future__ import annotations
@@ -17,7 +17,7 @@ from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, Rem
 from langchain_core.tools import tool
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
-from domains.lore.config import (
+from domains.genshin.config import (
     MAX_MODEL_CALLS_PER_TURN,
     MAX_TOOL_CALLS_PER_TURN,
     MODEL_MAX_RETRIES,
@@ -25,7 +25,7 @@ from domains.lore.config import (
     MODEL_TEMPERATURE,
     MODEL_TIMEOUT,
 )
-from domains.lore.rag.retriever import retrieve_context
+from domains.genshin.rag.retriever import retrieve_context
 from shared.common_logger import logger
 from modes.base import (
     STREAM_EVENTS,
@@ -58,10 +58,10 @@ async def retrieve_lore(query: str) -> tuple[str, dict[str, Any]]:
 @dataclass
 class ChatContext:
     user_id: str = ""
-    agent: str = "lore"
+    agent: str = "genshin"
 
 
-LORE_DOMAIN_PROMPT = """你是一名提瓦特世界观考据助手，熟悉《原神》的历史、人物与剧情，尤其精通至冬与愚人众。
+GENSHIN_DOMAIN_PROMPT = """你是一名提瓦特世界观考据助手，熟悉《原神》的历史、人物与剧情，尤其精通至冬与愚人众。
 回答流程：
 1. 与《原神》世界观无关的寒暄、致谢或操作类问题直接回答，不需要调用工具。
 2. 凡是涉及世界观、人物、历史、剧情的问题，必须先调用 retrieve_lore 工具检索本地资料库；检索词提炼为具体实体，不要重复检索同一问题。
@@ -70,7 +70,7 @@ LORE_DOMAIN_PROMPT = """你是一名提瓦特世界观考据助手，熟悉《�
 5. 两者都找不到时，直接说明资料中没有相关记载，不要编造设定或剧情。"""
 
 
-def _lore_middleware() -> list[Any]:
+def _genshin_middleware() -> list[Any]:
     """考据模式额外中间件工厂：仅限流；上下文裁剪由基类共享 ContextMiddleware 承担。"""
     result: list[Any] = []
     if MAX_TOOL_CALLS_PER_TURN > 0:
@@ -80,7 +80,7 @@ def _lore_middleware() -> list[Any]:
     return result
 
 
-def _make_lore_model_factory() -> Any:
+def _make_genshin_model_factory() -> Any:
     kwargs: dict[str, Any] = {
         "stream_usage": True,
         "timeout": MODEL_TIMEOUT,
@@ -93,14 +93,14 @@ def _make_lore_model_factory() -> Any:
     return reasoning_model_factory(**kwargs)
 
 
-LORE_CONFIG: ModeConfig = replace(
-    ModeConfig(key="lore", title="提瓦特考据助手"),
-    key="lore",
+GENSHIN_CONFIG: ModeConfig = replace(
+    ModeConfig(key="genshin", title="提瓦特考据助手"),
+    key="genshin",
     title="提瓦特考据助手",
-    domain_prompt=LORE_DOMAIN_PROMPT,
+    domain_prompt=GENSHIN_DOMAIN_PROMPT,
     tools=(retrieve_lore,),
-    extra_middleware=(_lore_middleware,),
-    model_factory=_make_lore_model_factory(),
+    extra_middleware=(_genshin_middleware,),
+    model_factory=_make_genshin_model_factory(),
     stream_kind=STREAM_EVENTS,
     enable_context=True,  # 共享近期 + 只注入当前模式摘要（基类 ContextMiddleware）
     context_schema=ChatContext,
@@ -109,11 +109,11 @@ LORE_CONFIG: ModeConfig = replace(
 )
 
 
-class LoreMode(BaseMode):
+class GenshinMode(BaseMode):
     """考据模式：覆写 stream 实现完整结构化事件，复用基类 agent/消息/迭代辅助。"""
 
     def build_context(self, user_id: str, agent: str | None = None) -> Any:
-        return ChatContext(user_id=user_id, agent="lore")
+        return ChatContext(user_id=user_id, agent="genshin")
 
     async def stream(self, request: ChatRequest, user_id: str) -> AsyncIterator[tuple[str, Any]]:
         started_at = time.perf_counter()
@@ -135,7 +135,7 @@ class LoreMode(BaseMode):
                 if not prompt:
                     yield ("error", {"message": "消息不能为空"})
                     return
-                messages = self.build_messages(prompt, None, agent="lore")
+                messages = self.build_messages(prompt, None, agent="genshin")
             async for mode, data in self.invoke(agent, messages, thread_config, self.build_context(user_id)):
                 if mode == "messages":
                     chunk, _meta = data
@@ -179,7 +179,7 @@ class LoreMode(BaseMode):
                         yield ("tool_end", {"id": call_id, "name": tool_name, "status": result["status"], "duration_ms": duration_ms, "summary": result["summary"], "sources": result["sources"]})
             answer_text = "".join(answer_parts).strip()
             if answer_text:
-                await asyncio.to_thread(self.runtime.session_store.record_answer, user_id, request.thread_id, answer_text, None, "lore")
+                await asyncio.to_thread(self.runtime.session_store.record_answer, user_id, request.thread_id, answer_text, None, "genshin")
             logger.info("考据回答完成: thread=%s 工具=%s 耗时=%.2fs", request.thread_id, tool_count, time.perf_counter() - started_at)
             yield ("done", {"thread_id": request.thread_id})
         except asyncio.CancelledError:
@@ -226,4 +226,4 @@ class LoreMode(BaseMode):
             logger.exception("清理取消状态失败")
 
 
-__all__ = ["LORE_CONFIG", "LoreMode", "ChatContext", "retrieve_lore"]
+__all__ = ["GENSHIN_CONFIG", "GenshinMode", "ChatContext", "retrieve_lore"]
