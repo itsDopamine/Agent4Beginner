@@ -54,7 +54,8 @@
   --sidebar-ring: oklch(0.77 0.115 48 / 0.18);
 }
 
-.theme-genshin {
+/* 应用主题（冷色调档案风）：作为根容器主题，与任何单一模式无关 */
+.theme-app {
   --canvas: oklch(0.968 0.01 242);
   --canvas-deep: oklch(0.94 0.016 244);
   --surface: oklch(0.992 0.006 245);

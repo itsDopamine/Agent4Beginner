@@ -58,6 +58,9 @@ export interface ProcessStep {
     durationMs?: number;
     summary?: string;
     sources?: ProcessSource[];
+    // 工具结果的结构化计数：总量与展示量，供面板提示"展示前 M 条"，避免解析文案
+    total?: number;
+    shown?: number;
 }
 
 export interface Recipe {
@@ -104,6 +107,8 @@ export interface ChatRequest {
 }
 
 // 每个模式的展示文案与图标。所有模式共用一个后端与一个 thread_id。
+// 凡涉及模式专属文案（标题、横幅、占位、图片替代文本）都在此声明，
+// 通用组件只读取配置，不得写死任何模式名。
 export interface AgentConfig {
     key: AgentKey;
     name: string;
@@ -126,5 +131,13 @@ export interface AgentConfig {
     conversationLabel: string;
     newChatLabel: string;
     typingLabel: string;
+    // 过程面板标题（模式声明，通用组件按状态取用）
+    processTitle: string;
+    processRunningTitle: string;
+    // 工作区顶部状态横幅（可选）：模式专属提示，由布局通用渲染
+    notice?: {prefix: string; highlight: string; suffix: string};
+    // 图片替代文本与"仅上传图片"时的用户消息占位文案（可选）
+    imageAlt?: string;
+    uploadFallbackText?: string;
     defaultMessage: string;
 }

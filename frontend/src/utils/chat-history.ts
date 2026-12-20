@@ -1,25 +1,15 @@
 /**
- * 后端历史消息 → 前端 Message 模型
+ * 后端历史消息 → 前端 Message 模型。
+ * 字段归一化复用 utils/normalize，与事件流保持同一套兼容规则。
  */
-import type {ChatHistoryMessage, ChatHistoryUsage} from "@/services/chat";
-import type {
-    AgentKey,
-    Message,
-    MessageUsage,
-    ProcessSource,
-    ProcessStep,
-    ProcessStepStatus,
-} from "@/types/chat";
-
-interface RawSource {
-    source?: unknown;
-    location?: unknown;
-    snippet?: unknown;
-    url?: unknown;
-    doc_type?: unknown;
-    docType?: unknown;
-    page?: unknown;
-}
+import type {ChatHistoryMessage} from "@/services/chat";
+import type {Message, ProcessStep} from "@/types/chat";
+import {
+    normalizeAgent,
+    normalizeSource,
+    normalizeStatus,
+    normalizeUsage,
+} from "@/utils/normalize";
 
 interface RawStep {
     id?: unknown;
@@ -30,55 +20,6 @@ interface RawStep {
     durationMs?: unknown;
     summary?: unknown;
     sources?: unknown;
-}
-
-function normalizeAgent(value: unknown): AgentKey | undefined {
-    return value === "general" || value === "chef" || value === "genshin"
-        ? value
-        : undefined;
-}
-
-function parseHistoryUsage(raw: ChatHistoryUsage | undefined): MessageUsage | undefined {
-    if (!raw) return undefined;
-    const tokenCount = (value: unknown) =>
-        typeof value === "number" && Number.isFinite(value) && value > 0 ? Math.round(value) : 0;
-    const inputTokens = tokenCount(raw.input_tokens);
-    const outputTokens = tokenCount(raw.output_tokens);
-    const totalTokens = tokenCount(raw.total_tokens) || inputTokens + outputTokens;
-    if (inputTokens === 0 && outputTokens === 0 && totalTokens === 0) return undefined;
-    return {
-        inputTokens,
-        outputTokens,
-        totalTokens,
-        reasoningTokens: tokenCount(raw.reasoning_tokens),
-        calls: Math.max(1, tokenCount(raw.calls)),
-    };
-}
-
-function normalizeSource(raw: RawSource): ProcessSource | null {
-    if (typeof raw.source !== "string" || !raw.source) return null;
-    const docType =
-        typeof raw.docType === "string"
-            ? raw.docType
-            : typeof raw.doc_type === "string"
-              ? raw.doc_type
-              : undefined;
-    const page =
-        typeof raw.page === "number" && Number.isFinite(raw.page) && raw.page > 0
-            ? Math.round(raw.page)
-            : undefined;
-    return {
-        source: raw.source,
-        location: typeof raw.location === "string" ? raw.location : undefined,
-        snippet: typeof raw.snippet === "string" ? raw.snippet : undefined,
-        url: typeof raw.url === "string" ? raw.url : undefined,
-        docType,
-        page,
-    };
-}
-
-function normalizeStatus(value: unknown): ProcessStepStatus {
-    return value === "running" || value === "error" || value === "cancelled" ? value : "done";
 }
 
 function normalizeSteps(raw: unknown): ProcessStep[] | undefined {
@@ -98,8 +39,8 @@ function normalizeSteps(raw: unknown): ProcessStep[] | undefined {
                   : undefined;
         const sources = Array.isArray(step.sources)
             ? step.sources
-                  .map((entry) => normalizeSource(entry as RawSource))
-                  .filter((source): source is ProcessSource => source !== null)
+                  .map((entry) => normalizeSource(entry))
+                  .filter((source): source is NonNullable<typeof source> => source !== null)
             : undefined;
         steps.push({
             id,
@@ -138,7 +79,7 @@ export function historyToMessages(history: ChatHistoryMessage[]): Message[] {
             timestamp: msg.timestamp,
             thinking: typeof msg.thinking === "string" ? msg.thinking : undefined,
             steps: normalizeSteps(msg.steps),
-            usage: parseHistoryUsage(msg.usage),
+            usage: normalizeUsage(msg.usage),
             agent: normalizeAgent(msg.agent),
         };
     });

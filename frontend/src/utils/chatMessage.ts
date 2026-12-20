@@ -26,36 +26,28 @@ export function applyToolStart(message: Message, tool: ToolStartEvent): Message 
 }
 
 export function applyToolEnd(message: Message, tool: ToolEndEvent): Message {
+    const patch = {
+        name: tool.name,
+        status: tool.status,
+        durationMs: tool.duration_ms,
+        summary: tool.summary,
+        sources: tool.sources,
+        ...(tool.total !== undefined ? {total: tool.total} : {}),
+        ...(tool.shown !== undefined ? {shown: tool.shown} : {}),
+    };
     const steps = message.steps ?? [];
     const existing = steps.some((step) => step.id === tool.id);
     if (!existing) {
         return {
             ...message,
-            steps: [
-                ...steps,
-                {
-                    id: tool.id,
-                    name: tool.name,
-                    status: tool.status,
-                    durationMs: tool.duration_ms,
-                    summary: tool.summary,
-                    sources: tool.sources,
-                },
-            ],
+            steps: [...steps, {id: tool.id, ...patch} satisfies ProcessStep],
         };
     }
     return {
         ...message,
         steps: steps.map((step) =>
             step.id === tool.id
-                ? {
-                      ...step,
-                      name: tool.name || step.name,
-                      status: tool.status,
-                      durationMs: tool.duration_ms,
-                      summary: tool.summary,
-                      sources: tool.sources,
-                  }
+                ? {...step, ...patch, name: tool.name || step.name}
                 : step
         ),
     };

@@ -2,14 +2,15 @@ import type {Metadata, Viewport} from "next";
 import "./globals.css";
 
 export const metadata: Metadata = {
-    title: "AI 私人厨师 | 今晚吃什么",
-    description: "上传食材照片，获取能马上开做的家常菜谱。",
+    title: "AI 助手工作台",
+    description: "日常问答、智能菜谱与提瓦特考据，一个工作台自由切换。",
 };
 
 export const viewport: Viewport = {
     width: "device-width",
     initialScale: 1,
-    themeColor: "oklch(0.966 0.014 82)",
+    // 与 theme-app 主色一致（中性档案风），不再用厨师暖色
+    themeColor: "oklch(0.968 0.01 242)",
 };
 
 export default function RootLayout({
@@ -17,9 +18,11 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
+  // 统一主题挂在 body：主应用、error/not-found 状态页都继承同一套变量，
+  // 不再出现"主界面换了主题、状态页还是旧主题"的分裂。
   return (
     <html lang="zh-CN">
-      <body>{children}</body>
+      <body className="theme-app">{children}</body>
     </html>
   );
 }

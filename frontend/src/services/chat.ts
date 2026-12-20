@@ -1,6 +1,8 @@
 /**
- * 对话基础接口：会话列表/重命名/删除、历史读取、旧版裸文本流。
+ * 对话基础接口：会话列表/重命名/删除、历史读取，以及裸文本流兼容实现。
  * 单应用架构：所有请求走同一后端，agent 作为请求体字段决定模式。
+ * 当前所有内置模式均走结构化事件流（services/events.ts）；streamChat 仅为兼容
+ * 后端的 text 流协议保留，新增模式默认不需要它。
  */
 import type {
     AgentKey,
@@ -12,7 +14,7 @@ import type {
 import {apiFetch, isAbortError, readStreamChunk, toReadableError} from "@/services/http";
 
 /**
- * 流式聊天（general/chef 使用的旧版协议：响应体为纯文本分片）
+ * 流式聊天（裸文本协议：响应体为纯文本分片，兼容保留，当前内置模式不使用）。
  */
 export async function streamChat(
     message: string,

@@ -1,7 +1,8 @@
 "use client";
 
 /**
- * 考据过程面板：展示 Agent 工具调用流程与模型思考过程。
+ * 过程面板（通用组件）：展示工具调用流程与模型思考过程。
+ * 标题文案由所属模式经 props 注入，本组件不写死任何模式名。
  */
 import {useState} from "react";
 import {
@@ -21,6 +22,7 @@ import type {Message, ProcessStep} from "@/types/chat";
 import styles from "./ProcessPanel.module.css";
 import {cx} from "@/utils/classes";
 
+// 工具名 -> 展示名：工具是通用能力，新增工具在本表登记，与模式无关。
 const TOOL_LABELS: Record<string, string> = {
     retrieve_lore: "检索资料库",
     web_search: "网络搜索",
@@ -35,24 +37,30 @@ function StepIcon({step}: {step: ProcessStep}) {
     return <Search size={13}/>;
 }
 
-/** 搜索结果只展示前若干条时，在摘要后补一句说明，避免误以为结果只有这些。 */
+/** 结果只展示前若干条时补一句说明，避免误以为结果只有这些。优先用结构化计数，兼容旧文案。 */
 function formatStepSummary(step: ProcessStep): string {
     const summary = step.summary ?? "";
-    const shown = step.sources?.length ?? 0;
-    if (step.name === "web_search" && shown > 0) {
-        const match = summary.match(/返回\s*(\d+)\s*条结果/);
-        if (match && Number(match[1]) > shown) {
-            return `${summary}（展示前 ${shown} 条）`;
-        }
+    const shown = step.shown ?? step.sources?.length ?? 0;
+    if (step.name !== "web_search" || shown <= 0) return summary;
+    const total = step.total;
+    if (typeof total === "number" && total > shown) {
+        return `${summary}（展示前 ${shown} 条）`;
+    }
+    // 兼容旧后端：从文案里解析总数
+    const match = summary.match(/返回\s*(\d+)\s*条结果/);
+    if (match && Number(match[1]) > shown) {
+        return `${summary}（展示前 ${shown} 条）`;
     }
     return summary;
 }
 
 interface ProcessPanelProps {
     message: Message;
+    processTitle: string;
+    processRunningTitle: string;
 }
 
-export function ProcessPanel({message}: ProcessPanelProps) {
+export function ProcessPanel({message, processTitle, processRunningTitle}: ProcessPanelProps) {
     const [open, setOpen] = useState(Boolean(message.streaming));
     const steps = message.steps ?? [];
     const thinking = message.thinking ?? "";
@@ -79,7 +87,9 @@ export function ProcessPanel({message}: ProcessPanelProps) {
                 ) : (
                     <Sparkles size={14}/>
                 )}
-                <span className={cx(styles, "process__title")}>{running ? "正在考据…" : "考据过程"}</span>
+                <span className={cx(styles, "process__title")}>
+                    {running ? processRunningTitle : processTitle}
+                </span>
                 <span className={cx(styles, "process__meta")}>{summaryParts.join(" · ")}</span>
                 <ChevronDown
                     size={14}

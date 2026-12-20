@@ -1,5 +1,5 @@
 /**
- * 结构化事件流（考据模式）：解析 SSE 帧，分发思考、正文、工具过程与 token 用量
+ * 结构化事件流（所有模式统一）：解析 SSE 帧，分发思考、正文、工具过程与 token 用量。
  */
 import type {
     AgentKey,
@@ -8,8 +8,14 @@ import type {
     ProcessSource,
     ProcessStepStatus,
 } from "@/types/chat";
+import {DEFAULT_AGENT} from "@/config/agents";
+import {
+    normalizeUsage,
+    parseSources,
+    toTokenCount,
+} from "@/utils/normalize";
 import {apiFetch, isAbortError, readStreamChunk, toReadableError} from "@/services/http";
-import {asRecord, parseSseFrame} from "@/services/sse";
+import {parseSseFrame} from "@/services/sse";
 
 export interface ToolStartEvent {
     id: string;
@@ -24,6 +30,9 @@ export interface ToolEndEvent {
     duration_ms: number;
     summary: string;
     sources: ProcessSource[];
+    // 后端返回的结构化计数：总量与展示量；面板据此提示，不再解析文案
+    total?: number;
+    shown?: number;
 }
 
 export interface ChatEventHandlers {
@@ -44,40 +53,6 @@ export interface StreamChatEventsOptions {
     enableThinking?: boolean;
     regenerate?: boolean;
     signal?: AbortSignal;
-}
-
-function toTokenCount(value: unknown): number {
-    return typeof value === "number" && Number.isFinite(value) && value > 0
-        ? Math.round(value)
-        : 0;
-}
-
-function parseSources(value: unknown): ProcessSource[] {
-    if (!Array.isArray(value)) return [];
-    const sources: ProcessSource[] = [];
-    for (const item of value) {
-        const record = asRecord(item);
-        if (typeof record.source !== "string" || !record.source) continue;
-        const docType =
-            typeof record.doc_type === "string"
-                ? record.doc_type
-                : typeof record.docType === "string"
-                  ? record.docType
-                  : undefined;
-        const page =
-            typeof record.page === "number" && Number.isFinite(record.page) && record.page > 0
-                ? Math.round(record.page)
-                : undefined;
-        sources.push({
-            source: record.source,
-            location: typeof record.location === "string" ? record.location : undefined,
-            snippet: typeof record.snippet === "string" ? record.snippet : undefined,
-            url: typeof record.url === "string" ? record.url : undefined,
-            docType,
-            page,
-        });
-    }
-    return sources;
 }
 
 function dispatchEvent(
@@ -103,19 +78,13 @@ function dispatchEvent(
             duration_ms: typeof data.duration_ms === "number" ? data.duration_ms : 0,
             summary: typeof data.summary === "string" ? data.summary : "",
             sources: parseSources(data.sources),
+            total: toTokenCount(data.total) || undefined,
+            shown: toTokenCount(data.shown) || undefined,
         });
     } else if (event === "usage") {
         // 后端 usage 为本次回答内多次模型调用的累计值，直接覆盖展示
-        const inputTokens = toTokenCount(data.input_tokens);
-        const outputTokens = toTokenCount(data.output_tokens);
-        const totalTokens = toTokenCount(data.total_tokens) || inputTokens + outputTokens;
-        handlers.onUsage?.({
-            inputTokens,
-            outputTokens,
-            totalTokens,
-            reasoningTokens: toTokenCount(data.reasoning_tokens),
-            calls: Math.max(1, toTokenCount(data.calls)),
-        });
+        const usage = normalizeUsage(data);
+        if (usage) handlers.onUsage?.(usage);
     } else if (event === "done") {
         handlers.onDone?.();
         return true;
@@ -123,7 +92,7 @@ function dispatchEvent(
         const message =
             typeof data.message === "string" && data.message
                 ? data.message
-                : "考据失败，请稍后再试。";
+                : "回答失败，请稍后再试。";
         handlers.onError?.(new Error(message));
         return true;
     }
@@ -136,7 +105,7 @@ export async function streamChatEvents(
     options: StreamChatEventsOptions
 ): Promise<void> {
     const {
-        threadId, model, agent = "genshin", imageUrl, enableThinking, regenerate = false, signal,
+        threadId, model, agent = DEFAULT_AGENT, imageUrl, enableThinking, regenerate = false, signal,
     } = options;
     let finished = false;
 

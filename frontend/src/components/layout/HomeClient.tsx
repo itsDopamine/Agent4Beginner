@@ -12,7 +12,7 @@ import {EmptyState} from "@/components/layout/EmptyState";
 import {AppSidebar} from "@/components/layout/AppSidebar";
 import {WorkspaceHeader} from "@/components/layout/WorkspaceHeader";
 import {useChat} from "@/hooks/useChat";
-import {AGENTS, DEFAULT_AGENT} from "@/config/agents";
+import {AGENTS, DEFAULT_AGENT, isAgentKey} from "@/config/agents";
 import styles from "./HomeClient.module.css";
 import {cx} from "@/utils/classes";
 import type {AgentKey, ProcessSource} from "@/types/chat";
@@ -93,7 +93,7 @@ export function HomeClient() {
     const appliedAgent = useMemo(() => {
         for (let i = messages.length - 1; i >= 0; i -= 1) {
             const agent = messages[i].agent;
-            if (agent) return agent;
+            if (isAgentKey(agent)) return agent;
         }
         return DEFAULT_AGENT;
     }, [messages]);
@@ -228,7 +228,7 @@ export function HomeClient() {
     const hasNewContent = !isNearBottom && processing;
 
     return (
-        <div className={`${cx(styles, "app-shell")} theme-genshin`}>
+        <div className={`${cx(styles, "app-shell")} theme-app`}>
             <AppSidebar
                 sessions={sessions}
                 sessionQuery={sessionQuery}
@@ -269,13 +269,13 @@ export function HomeClient() {
                 />
 
                 <div className={cx(styles, "workspace-body")}>
-                    {activeAgent === "genshin" && !loadingHistory && messages.length > 0 && (
+                    {config.notice && !loadingHistory && messages.length > 0 && (
                         <div className={cx(styles, "kb-strip-dock")}>
                             <div className={cx(styles, "kb-strip")}>
                                 <span className={cx(styles, "kb-strip__dot")} aria-hidden="true"/>
-                                <span>本地资料库已连接 · </span>
-                                <span className={cx(styles, "kb-strip__source")}>至冬史料 / 设定集</span>
-                                <span>· 回答将标注来源</span>
+                                <span>{config.notice.prefix}</span>
+                                <span className={cx(styles, "kb-strip__source")}>{config.notice.highlight}</span>
+                                <span>{config.notice.suffix}</span>
                             </div>
                         </div>
                     )}
@@ -306,17 +306,15 @@ export function HomeClient() {
                                             message.role === "assistant" &&
                                             index === messages.length - 1 &&
                                             !message.streaming;
-                                        const messageAgent = message.agent ?? DEFAULT_AGENT;
+                                        const messageAgent = isAgentKey(message.agent)
+                                            ? message.agent
+                                            : DEFAULT_AGENT;
                                         return (
                                             <ChatMessage
                                                 key={message.id}
                                                 message={message}
                                                 typingLabel={AGENTS[messageAgent].typingLabel}
-                                                imageAlt={
-                                                    messageAgent === "chef"
-                                                        ? "食材照片"
-                                                        : "附件图片"
-                                                }
+                                                imageAlt={AGENTS[messageAgent].imageAlt}
                                                 canRegenerate={
                                                     AGENTS[messageAgent].supportsRegenerate &&
                                                     !processing &&
