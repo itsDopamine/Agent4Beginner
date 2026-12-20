@@ -25,11 +25,27 @@
 }
 
 .sidebar__header {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
   gap: 10px;
-  padding: 20px 18px 14px;
+  padding: 20px 18px 16px;
+  border-bottom: 1px solid var(--sidebar-line);
+  background: linear-gradient(115deg, oklch(1 0 0 / 0.045), transparent 70%);
+}
+
+/* 左上角一抹主题色，让品牌区有视觉落点 */
+.sidebar__header::before {
+  content: "";
+  position: absolute;
+  left: 0;
+  top: 0;
+  width: 72px;
+  height: 100%;
+  pointer-events: none;
+  background: radial-gradient(60px 40px at 0 30%, color-mix(in oklch, var(--sidebar-accent) 50%, transparent), transparent 70%);
+  opacity: 0.32;
 }
 
 .sidebar__brand {
@@ -40,30 +56,47 @@
 }
 
 .brand-mark {
+  position: relative;
+  z-index: 1;
   flex: none;
-  width: 38px;
-  height: 38px;
+  width: 40px;
+  height: 40px;
   display: grid;
   place-items: center;
-  border-radius: 12px;
-  background: var(--sidebar-brand-bg);
+  border-radius: 13px;
+  background: linear-gradient(145deg, color-mix(in oklch, var(--sidebar-accent) 72%, var(--sidebar-brand-bg)), var(--sidebar-brand-bg));
   color: var(--accent-contrast);
   box-shadow:
-  inset 0 1px 0 oklch(1 0 0 / 0.18),
-  0 10px 22px -14px rgb(0 0 0 / 0.6);
+  inset 0 1px 0 oklch(1 0 0 / 0.32),
+  0 8px 22px -8px color-mix(in oklch, var(--sidebar-accent) 65%, transparent),
+  0 0 0 1px oklch(1 0 0 / 0.09);
 }
 
 .sidebar__brand-text {
+  position: relative;
+  z-index: 1;
   min-width: 0;
 }
 
 .sidebar__eyebrow {
-  margin: 0 0 1px;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  margin: 0 0 2px;
   font-size: 9px;
   font-weight: 700;
   letter-spacing: 0.2em;
   text-transform: uppercase;
   color: var(--sidebar-accent);
+}
+
+/* eyebrow 前的渐变短线 */
+.sidebar__eyebrow::before {
+  content: "";
+  width: 16px;
+  height: 2px;
+  border-radius: 2px;
+  background: linear-gradient(90deg, var(--sidebar-accent), transparent);
 }
 
 .sidebar__name {

@@ -35,6 +35,19 @@ function StepIcon({step}: {step: ProcessStep}) {
     return <Search size={13}/>;
 }
 
+/** 搜索结果只展示前若干条时，在摘要后补一句说明，避免误以为结果只有这些。 */
+function formatStepSummary(step: ProcessStep): string {
+    const summary = step.summary ?? "";
+    const shown = step.sources?.length ?? 0;
+    if (step.name === "web_search" && shown > 0) {
+        const match = summary.match(/返回\s*(\d+)\s*条结果/);
+        if (match && Number(match[1]) > shown) {
+            return `${summary}（展示前 ${shown} 条）`;
+        }
+    }
+    return summary;
+}
+
 interface ProcessPanelProps {
     message: Message;
 }
@@ -109,7 +122,7 @@ export function ProcessPanel({message}: ProcessPanelProps) {
                                             )}
                                         </div>
                                         {step.summary && (
-                                            <p className={cx(styles, "process-step__summary")}>{step.summary}</p>
+                                            <p className={cx(styles, "process-step__summary")}>{formatStepSummary(step)}</p>
                                         )}
                                         {step.sources && step.sources.length > 0 && (
                                             <SourceList sources={step.sources}/>

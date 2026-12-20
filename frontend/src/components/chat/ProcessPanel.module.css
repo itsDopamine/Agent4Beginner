@@ -1,7 +1,7 @@
 /* ProcessPanel 组件样式（CSS Module，仅作用于本组件） */
 
 .process {
-  max-width: 680px;
+  width: 100%;
   margin-bottom: 12px;
   overflow: hidden;
   border: 1px solid var(--line);
