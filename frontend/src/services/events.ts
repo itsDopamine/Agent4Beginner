@@ -41,6 +41,7 @@ export interface StreamChatEventsOptions {
     model?: string;
     agent?: AgentKey;
     imageUrl?: string;
+    enableThinking?: boolean;
     regenerate?: boolean;
     signal?: AbortSignal;
 }
@@ -134,7 +135,9 @@ export async function streamChatEvents(
     handlers: ChatEventHandlers,
     options: StreamChatEventsOptions
 ): Promise<void> {
-    const {threadId, model, agent = "genshin", imageUrl, regenerate = false, signal} = options;
+    const {
+        threadId, model, agent = "genshin", imageUrl, enableThinking, regenerate = false, signal,
+    } = options;
     let finished = false;
 
     const handleFrame = (frame: string) => {
@@ -146,13 +149,15 @@ export async function streamChatEvents(
     };
 
     try {
-        // 所有模式统一走事件流；图片模式带 image_url，重新生成时 message 传空串
+        // 所有模式统一走事件流；图片模式带 image_url，深度思考开关逐请求传递，
+        // 重新生成时 message 传空串
         const body: ChatRequest = {
             message: regenerate ? "" : message,
             agent,
             thread_id: threadId,
             ...(imageUrl ? {image_url: imageUrl} : {}),
             ...(model ? {model} : {}),
+            ...(enableThinking !== undefined ? {enable_thinking: enableThinking} : {}),
             ...(regenerate ? {regenerate: true} : {}),
         };
 

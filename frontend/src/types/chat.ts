@@ -99,6 +99,8 @@ export interface ChatRequest {
     model?: string;
     image_url?: string;
     regenerate?: boolean;
+    // 深度思考开关：不传则沿用模型默认，true/false 显式开/关
+    enable_thinking?: boolean;
 }
 
 // 每个模式的展示文案与图标。所有模式共用一个后端与一个 thread_id。

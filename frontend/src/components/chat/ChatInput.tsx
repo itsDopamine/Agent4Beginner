@@ -7,7 +7,7 @@
 import {useEffect, useRef, useState} from "react";
 import type {KeyboardEvent} from "react";
 import Image from "next/image";
-import {ArrowUp, Image as ImageIcon, Square, X} from "lucide-react";
+import {ArrowUp, Brain, Image as ImageIcon, Square, X} from "lucide-react";
 import {AgentPicker} from "@/components/chat/AgentPicker";
 import {ModelSelector} from "@/components/chat/ModelSelector";
 import type {AgentKey} from "@/types/chat";
@@ -21,6 +21,8 @@ interface ChatInputProps {
     disabled?: boolean;
     selectedModel: string;
     onModelChange: (model: string) => void;
+    deepThinking: boolean;
+    onDeepThinkingChange: (enabled: boolean) => void;
     agent: AgentKey;
     onAgentChange: (agent: AgentKey) => void;
     placeholder?: string;
@@ -35,6 +37,8 @@ export function ChatInput({
     disabled,
     selectedModel,
     onModelChange,
+    deepThinking,
+    onDeepThinkingChange,
     agent,
     onAgentChange,
     placeholder,
@@ -158,6 +162,25 @@ export function ChatInput({
                                 />
                             </>
                         )}
+                        <button
+                            type="button"
+                            onClick={() => onDeepThinkingChange(!deepThinking)}
+                            className={cx(
+                                styles,
+                                "thinking-toggle",
+                                deepThinking && "is-active"
+                            )}
+                            aria-pressed={deepThinking}
+                            title={
+                                deepThinking
+                                    ? "深度思考已开启：模型先推理再回答（更慢、更耗 token）"
+                                    : "深度思考已关闭：模型直接回答（更快）"
+                            }
+                            disabled={disabled}
+                        >
+                            <Brain size={14} strokeWidth={1.9}/>
+                            <span>深度思考</span>
+                        </button>
                         <ModelSelector
                             value={selectedModel}
                             onChange={onModelChange}

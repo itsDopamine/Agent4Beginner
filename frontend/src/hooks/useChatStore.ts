@@ -17,6 +17,8 @@ export interface ChatState {
     processing: boolean;
     loadingHistory: boolean;
     sessionQuery: string;
+    // 深度思考开关：默认开启，用户自主选择是否让模型先推理再回答
+    deepThinking: boolean;
 }
 
 export interface RenameSessionResult {
@@ -25,9 +27,15 @@ export interface RenameSessionResult {
 }
 
 export const THREAD_STORAGE_KEY = "agent0_thread_id";
+export const DEEP_THINKING_STORAGE_KEY = "agent0_deep_thinking";
 // 旧双 Agent 架构的 thread key：首次进入时迁移一次，避免丢失历史会话
 const LEGACY_THREAD_KEYS = ["genshin_thread_id", "chef_thread_id"];
 export const RENAME_TITLE_MAX_LENGTH = 60;
+
+function readDeepThinking(): boolean {
+    const raw = readStorage(DEEP_THINKING_STORAGE_KEY);
+    return raw !== "false";
+}
 
 function emptyState(): ChatState {
     return {
@@ -39,6 +47,7 @@ function emptyState(): ChatState {
         processing: false,
         loadingHistory: false,
         sessionQuery: "",
+        deepThinking: readDeepThinking(),
     };
 }
 

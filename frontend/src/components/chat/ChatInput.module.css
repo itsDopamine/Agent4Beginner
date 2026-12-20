@@ -147,6 +147,43 @@
   cursor: not-allowed;
 }
 
+.thinking-toggle {
+  flex: none;
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  height: 30px;
+  padding: 0 9px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: transparent;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1;
+  white-space: nowrap;
+  cursor: pointer;
+  transition:
+    color var(--duration-fast) ease,
+    background var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.thinking-toggle:hover:not(:disabled) {
+  color: var(--accent);
+  border-color: color-mix(in oklch, var(--accent) 30%, var(--line));
+}
+
+.thinking-toggle.is-active {
+  color: var(--accent-strong);
+  background: var(--accent-soft);
+  border-color: color-mix(in oklch, var(--accent) 45%, var(--line));
+}
+
+.thinking-toggle:disabled {
+  opacity: 0.45;
+  cursor: not-allowed;
+}
+
 .send-button {
   flex: none;
   width: 36px;
