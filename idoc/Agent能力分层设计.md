@@ -1,0 +1,65 @@
+---
+title: Agent 能力分层设计（应用层能力体系大纲）
+tags: [架构, Agent, 能力分层, 扩展点, 索引]
+---
+
+# Agent 能力分层设计（大纲）
+
+> 本文是后端"单应用 + Agent 能力分层 + 统一会话"架构的**能力体系索引文档**。
+> 基础能力是**抽象扩展点**，不是固定清单；具体工具/中间件会随业务演进。
+> **每次新增/替换/调整能力，必须先更新本文对应条目，再改代码。** 本文与 `AGENTS.md` 互链。
+
+## 1. 核心理念
+
+- **一个应用**：单 FastAPI 入口 `backend/src/server.py`（8001），统一 `/api/v1` 路由。
+- **Agent = 应用层能力（ModeConfig）**：不是子应用、不是基建。专用模式 = 基础能力 + 声明差异（覆盖人设、追加工具/中间件、替换模型工厂）。
+- **基础能力 = 抽象扩展点**：`backend/src/shared/capabilities/` 定义接口与可替换默认实现。通用模式只是"采用基础默认配置的众多模式之一"。
+- **统一会话**：一个 `thread_id` 一条会话，消息带 `agent` 标签；会话内可切换模式。
+- 新增能力 = `modes/` 加一个配置 → `registry.py` 注册 → 前端 `config/agents.ts` 加一个 key → 本文登记。**不新建 DB、不改编排层、不改启动脚本。**
+
+## 2. 能力分层索引
+
+标记：`抽象`=扩展点契约；`默认`=可替换默认实现；`专用`=某模式覆盖/新增。
+
+| 能力 | 落点 | 层级 | 说明 / 演进规则 |
+| --- | --- | --- | --- |
+| 提示词分层 | `shared/capabilities/prompts.py` | 抽象+默认 | `BASE_PROMPT`（通用条款）+ `domain_prompt`（领域段）。改通用条款须同步本表。 |
+| 工具注册/合并 | `shared/capabilities/tools.py` | 抽象+默认 | `merge_tools` 按名去重；`web_search` 是默认基础工具，可替换。新增基础工具改这里并登记。 |
+| 中间件注册/合并 | `shared/capabilities/middleware.py` | 抽象+默认 | `base_middleware`（时间戳）+ `optional_limit_middleware`（限流，env 开关）；`merge_middleware` 按 name 去重保序。 |
+| 模型工厂 | `shared/capabilities/models.py` | 抽象+默认 | `simple_model_factory` / `reasoning_model_factory`（思考字段兼容）。模式可注入自定义工厂。 |
+| 上下文组装 | `shared/capabilities/context.py` | 抽象+默认 | `ContextMiddleware`：共享近期 N 轮 + 只注入当前模式摘要。摘要键 `(user_id,thread_id,agent)`。 |
+| 会话存储 | `shared/session_store.py` | 共享底座 | 消息/摘要带 `agent` 维度；`thread_summaries` 主键 `(thread_id,agent)`。 |
+| 统一编排 | `shared/orchestrator.py` | 共享底座 | 按 `(model,mode)` 缓存 agent、按 `stream_kind` 分发流式；模板方法 `stream()`。 |
+| 统一入口 | `server.py` | 应用 | 身份/CORS/账号/静态 + 统一路由。 |
+| 模式基类 | `modes/base.py` | 抽象 | `ModeConfig` dataclass + `BaseMode` 模板方法（`build_messages`/`invoke`/`translate` 钩子）。 |
+| 模式注册表 | `modes/registry.py` | 索引 | `register`/`get_mode`/`iter_modes`，内置 general/chef/lore。 |
+
+## 3. 具体模式与能力覆盖
+
+| 模式 | 人设段 | 工具 | 中间件 | 模型工厂 | stream_kind | 图片 |
+| --- | --- | --- | --- | --- | --- | --- |
+| `general` | 通用（无额外领域段） | 继承基础（web_search） | 继承基础 | simple | `text` | 否 |
+| `chef` | 私人厨师流程 | 继承基础 | 继承基础 | simple | `text` | 是 |
+| `lore` | 提瓦特考据流程 | 基础 + `retrieve_lore`（RAG） | 基础 + ContextMiddleware + 限流 | reasoning | `events` | 否 |
+
+领域 heavy 资产（RAG、来源标注、token 统计）落在 `domains/lore/`，由 `modes/lore.py` 调用，不重写、不进基础层；上下文裁剪已泛化进基础层 `shared/capabilities/context.py`（共享近期 + 只注入当前模式摘要）。`domains/chef/` 收纳图片上传，`domains/lore/config.py` 收纳考据专用配置，二者都不是应用入口也不是编排。
+
+## 4. 演进记录
+
+> 每次变更在此追加一行：日期 / 变更 / 理由 / 影响模式。
+
+- 2026-12-20：初版。确立"基础能力=抽象扩展点"；基础工具=web_search；通用/厨师裸文本、考据 SSE；历史=共享近期+只注入当前模式摘要。
+- 2026-12-20：目录重组——删除旧 `app/`、`genshin/` 双服务骨架；领域资产迁入 `domains/{chef,lore}`；运行时数据统一到 `src/data/`（sessions.db + lore/ + legacy/）；考据模式改用共享 ContextMiddleware（摘要键含 agent，早期历史按 agent 过滤）。旧运行时测试待按新结构补写。
+
+## 5. 已知限制
+
+- 异步上下文路径的 LLM 滚动摘要写入暂未实现（用规则摘要兜底）；摘要写库逻辑待后续迭代，见 `shared/capabilities/context.py` 注释。
+- 流式协议保留 `text`/events` 两种，按模式分发，未强行统一为 SSE。
+
+## 6. 新增 Agent 步骤（清单）
+
+1. `modes/<new>.py`：用 `dataclasses.replace(BASE_MODE_CONFIG, ...)` 声明差异（人设段/工具/中间件/模型工厂/stream_kind/图片）。
+2. `modes/registry.py`：注册一行。
+3. `frontend/src/config/agents.ts`：`AGENTS` 加一个 key、`AGENT_ORDER` 加值。
+4. 本文：第 3 节表格加一行、第 4 节记录变更理由。
+5. 若新增基础工具/中间件：先改 `shared/capabilities/` 并更新第 2 节索引，再在模式里启用。

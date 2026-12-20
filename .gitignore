@@ -11,8 +11,8 @@ frontend/node_modules/
 frontend/.next/
 frontend/out/
 
-# 旧的内置前端产物（已改为直接托管 frontend/out）
-backend/src/app/static/
+# 后端运行时数据（统一会话库、RAG 向量库/缓存、迁移源归档，均不提交）
+backend/src/data/
 
 # 日志
 *.log
@@ -38,8 +38,9 @@ idoc/tmp/
 .env
 .env.local
 
-# 本地数据
+# 本地数据（旧目录名，兼容残留）
 db
+*.db
 
 # uv 虚拟环境
 .venv/

@@ -1,23 +1,33 @@
 # 后端（FastAPI + LangChain）
 
-包含两个可同时运行的 Agent 服务与课程 notebook：私厨 Agent（`app`，默认 8001）和原神世界观考据 Agent（`genshin`，默认 8002）。仓库总览与开发方式见根目录的 [README](../README.md)。
+单一 FastAPI 应用（默认 8001）+ 课程 notebook。一个进程、一条会话，用户可在对话内切换通用 / 私厨 / 考据三种 Agent 模式。能力分层与扩展规则见 [idoc/Agent能力分层设计.md](../idoc/Agent能力分层设计.md)，仓库总览见根目录 [README](../README.md)。
 
 ## 目录职责
 
 ```text
 backend/
 ├── src/
-│   ├── app/                  # 私厨服务：agents / api/v1（chat、models、images）
-│   ├── genshin/              # 原神考据服务：agents / api/v1（chat、models、rag）/ rag / docs
-│   ├── shared/               # 两个服务共用的与业务无关能力
-│   │   ├── auth.py           # 本地账号、登录会话 Cookie、游客/旧数据迁移与 /api/v1/auth 路由
-│   │   ├── identity.py       # 身份解析中间件（账号优先、游客回退）、CORS 白名单、GET /api/v1/identity
-│   │   ├── session_store.py  # 共享会话摘要、消息搜索索引、用户隔离、滚动摘要读写
-│   │   └── cache.py          # 线程安全 TTL + LRU 缓存与命中统计
+│   ├── server.py             # 唯一 FastAPI 入口：身份/CORS/路由挂载/静态托管
+│   ├── shared/               # 共享底座（与业务无关）
+│   │   ├── config.py         # 路径与全局配置（.env、统一会话库、静态目录）
+│   │   ├── db.py             # create_runtime：checkpointer + SessionStore
+│   │   ├── schemas.py        # Pydantic 请求/响应模型
+│   │   ├── server.py         # create_base_app / mount_frontend / 通用路由
+│   │   ├── chat_routes.py    # 会话 CRUD 路由
+│   │   ├── models_service.py # 模型列表与缓存
+│   │   ├── orchestrator.py   # 模式编排：按模式缓存 agent、按 stream_kind 分发
+│   │   ├── auth.py / identity.py  # 账号、Cookie、游客回退、旧数据迁移
+│   │   ├── session_store.py  # 消息/摘要（带 agent 维度）、用户隔离、搜索索引
+│   │   ├── cache.py          # 线程安全 TTL + LRU 缓存与命中统计
+│   │   └── capabilities/     # 能力扩展点：prompts/tools/middleware/models/context
+│   ├── modes/                # 能力模式：general / chef / lore + base.py + registry.py
+│   ├── domains/              # 领域资产：chef/images.py、lore/{config,rag,rag_status}
 │   ├── bailian/              # 百炼模型目录与免费额度查询 SDK
+│   ├── data/                 # 运行时数据（不提交）：sessions.db、lore/、legacy/
 │   └── *.ipynb               # 课程 notebook（不要批量执行或格式化）
 ├── scripts/
-│   └── refresh_bailian_token.py  # 独立刷新百炼 CLI OAuth/Console Token（与业务解耦）
+│   ├── refresh_bailian_token.py  # 独立刷新百炼 CLI OAuth/Console Token（与业务解耦）
+│   └── migrate_unify.py          # 一次性迁移：旧双库 → 统一 sessions.db
 ├── tests/                    # 标准库 unittest 测试
 ├── pyproject.toml
 └── .env                      # 密钥与模型名（不提交）
@@ -30,14 +40,14 @@ backend/
 | 目的 | 命令 |
 | --- | --- |
 | 安装依赖 | `uv sync` |
-| 启动私厨服务（8001） | `uv run uvicorn app.main:app --port 8001 --reload` |
-| 启动原神服务（8002） | `uv run uvicorn genshin.main:app --port 8002 --reload` |
-| 运行测试 | `uv run python -m unittest discover -s tests` |
+| 启动单应用（8001） | `uv run python -m uvicorn server:app --port 8001 --reload` |
+| 运行测试 | `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'` |
 | 检查并刷新百炼 Console Token | `uv run python scripts/refresh_bailian_token.py` |
 | 运行 notebook | `uv run jupyter notebook` |
-| 检索评估 | `uv run python -m genshin.rag.evaluate --top-k 6` |
+| 检索评估 | `PYTHONPATH=src uv run python -m domains.lore.rag.evaluate --top-k 6` |
+| 数据迁移（一次性） | `PYTHONPATH=src uv run python scripts/migrate_unify.py`（源库在 `src/data/legacy/`，目标 `src/data/sessions.db`） |
 
-前端代码在 `../frontend/`，其构建产物 `../frontend/out` 会被两个服务的 `main.py` 直接托管，无需复制。
+前端代码在 `../frontend/`，其构建产物 `../frontend/out` 由 `server.py` 经 `shared.server` 直接托管，无需复制。模式切换走同一会话的 `agent` 标签：通用/私厨走 `/api/v1/chat/stream`（裸文本），考据走 `/api/v1/chat/stream/events`（SSE 结构化事件）。
 
 ## 百炼控制台 Token 自动续期（独立脚本）
 
@@ -52,13 +62,13 @@ backend/
 
 ## 账号与会话隔离
 
-- 本地账号密码登录：`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`，两个服务都暴露同一组接口。用户名 2~32 字符、大小写不敏感唯一；密码 6~128 字符，使用 PBKDF2-HMAC-SHA256 加盐哈希存储。
-- 账号与会话 token 存在两个服务共用的 `backend/src/shared/db/accounts.db`（被 `.gitignore` 的 `db` 规则忽略；可用 `ACCOUNT_DB_PATH` 覆盖）。登录 token 为随机不透明串，库里只存 SHA-256 摘要，浏览器侧为 HttpOnly Cookie `agent0_session`（`SameSite=Lax`，默认 30 天，可用 `AUTH_SESSION_TTL_SECONDS` 调整）。登录态在 8001/8002 之间共享，同一账号在任意浏览器/设备登录都读取同一份绑定数据。
-- 未登录仍可使用游客身份：中间件在读不到有效账号会话时回退到匿名 Cookie `agent0_uid`（UUID，同 host 不同端口共享），所有对话接口统一用 `user_id = 账号 id 或游客 UUID` 隔离。
-- 游客试用再合并：游客可正常对话；注册/登录成功时，当前 `agent0_uid` 游客名下的会话（含消息搜索索引与滚动摘要）合并进账号，两个服务的会话库都会处理。退出登录后回到原游客身份。
-- 旧数据继承：首个注册账号创建时一次性继承旧库数据（`app_meta` 记录 `account_legacy_claimed_at`）：`user_id='legacy'` 的行以及旧版匿名 Cookie 名下的全部历史会话/消息索引/摘要都转给该账号；后续账号不会再次继承。
-- `chat_sessions`/`session_messages`/`thread_summaries` 均按 `user_id` 隔离；读取、重命名、删除、发消息、重新生成先校验归属，不存在或属于他人统一返回 404。
-- CORS 使用白名单 + 凭证：默认允许 localhost/127.0.0.1 的 3000/8001/8002；跨机器访问在 `.env` 配置 `CORS_ORIGINS`（逗号分隔）；HTTPS 部署可设 `COOKIE_SECURE=1`。浏览器页面与 API 需使用同一 host（例如都用 `localhost` 或都用 `127.0.0.1`），否则 HttpOnly Cookie 不会带上；跨 host 登录同一账号仍可通过账号取回数据。
+- 本地账号密码登录：`POST /api/v1/auth/register`、`POST /api/v1/auth/login`、`POST /api/v1/auth/logout`、`GET /api/v1/auth/me`。用户名 2~32 字符、大小写不敏感唯一；密码 6~128 字符，使用 PBKDF2-HMAC-SHA256 加盐哈希存储。
+- 账号与会话 token 存在 `backend/src/data/accounts.db`（被 `.gitignore` 的 `db` 规则忽略；可用 `ACCOUNT_DB_PATH` 覆盖）。登录 token 为随机不透明串，库里只存 SHA-256 摘要，浏览器侧为 HttpOnly Cookie `agent0_session`（`SameSite=Lax`，默认 30 天，可用 `AUTH_SESSION_TTL_SECONDS` 调整）。
+- 未登录仍可使用游客身份：中间件在读不到有效账号会话时回退到匿名 Cookie `agent0_uid`（UUID），所有对话接口统一用 `user_id = 账号 id 或游客 UUID` 隔离。
+- 游客试用再合并：游客可正常对话；注册/登录成功时，当前 `agent0_uid` 游客名下的会话（含消息搜索索引与滚动摘要）合并进账号。退出登录后回到原游客身份。
+- 旧数据继承：一次性迁移脚本 `scripts/migrate_unify.py` 已把旧私厨/考据两库合并到统一会话库（thread_id 加 `chef:`/`lore:` 前缀，消息与摘要带 `agent` 维度）；首个注册账号创建时再把 `user_id='legacy'` 的旧行转给该账号（`app_meta` 记录 `account_legacy_claimed_at`），后续账号不会再次继承。
+- `chat_sessions`/`session_messages`/`thread_summaries` 按 `user_id` 隔离，消息/摘要另带 `agent` 维度；读取、重命名、删除、发消息、重新生成先校验归属，不存在或属于他人统一返回 404。
+- CORS 使用白名单 + 凭证：默认允许 localhost/127.0.0.1 的 3000/8001；跨机器访问在 `.env` 配置 `CORS_ORIGINS`（逗号分隔）；HTTPS 部署可设 `COOKIE_SECURE=1`。浏览器页面与 API 需使用同一 host（例如都用 `localhost` 或都用 `127.0.0.1`），否则 HttpOnly Cookie 不会带上。
 - 首个账号继承旧数据的条件：注册前旧库里的匿名会话都视为旧数据；若已有多个账号，请用对应账号登录，游客会话仅在登录/注册时合并到当前账号。
 
 ## 原神 Agent 配置项（原神专用项使用 `GENSHIN_` 前缀）
@@ -93,10 +103,9 @@ backend/
 
 ## 测试
 
-- `uv run python -m unittest discover -s tests`：覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据（含旧匿名行）、账号库跨服务共享、会话隔离与搜索转义、滚动摘要增量化与失败回退、检索缓存与来源结构、`stream_events` 正常/取消/超时/上限、重新生成、模型列表缓存等。
-- 导入与静态目录检查：
-  `uv run python -c "import app.main, genshin.main"`
-  `uv run python -c "import app.main as m; print(m.static_dir)"`
-- 接口冒烟：启动 8001 与 8002 后，用两个 cookie jar 访问 `/api/v1/identity`、`/api/v1/chat/sessions`，确认跨用户读取 `/api/v1/chat/messages` 返回 404，原神服务无 `/api/v1/images`，`/api/v1/rag/status` 含 `cache` 统计。
+- `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`：覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据、会话隔离与搜索转义、会话摘要/消息带 agent 维度、检索缓存与来源结构、模型列表缓存等（底座测试常驻）。
+- 导入检查：`PYTHONPATH=src uv run python -c "import server; print(server.app.title)"`
+- 接口冒烟：启动 8001 后访问 `/api/v1/identity`、`/api/v1/chat/sessions`，确认跨用户读取 `/api/v1/chat/messages` 返回 404；`/api/v1/rag/status` 含 `cache` 统计，`/api/v1/images` 可用。
+- 旧模式运行时测试（原 test_agent/context/routes/models_api）在单应用重构后已删除，待按新 `modes/`/`shared/` 结构补写。
 
 说明：`GET /api/v1/models` 依赖百炼外部额度接口，耗时约 4~5 秒；后续请求命中 TTL 缓存，手动刷新传 `refresh=1`，查询失败时返回最近一次成功结果。

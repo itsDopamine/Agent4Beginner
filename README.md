@@ -6,7 +6,7 @@
 - 配套视频：[黑马程序员 2026 最新版 LangChain + LangGraph 开发实战](https://www.bilibili.com/video/BV178w1z7EHQ)（共 87 集，约 32 小时）
 - 课程内容：基于 Python 的 LangChain / LangGraph / LangSmith 技术栈，覆盖 RAG 与 Agent 开发。
 
-仓库同时包含一个可运行的双 Agent 应用：**AI 私人厨师**（上传食材照片或文字描述，返回可执行的菜谱）与**提瓦特考据助手**（基于本地原神资料库的 RAG 问答）。两个 Agent 各自是一个独立的 FastAPI 服务（8001 / 8002），共用同一份 Next.js 前端构建产物。
+仓库同时包含一个可运行的单应用多能力 Agent 服务（8001）：**通用助手**、**AI 私人厨师**（上传食材照片或文字描述返回菜谱）与**提瓦特考据助手**（基于本地原神资料库的 RAG 问答）。三者共用一个 FastAPI 进程与一条会话，用户可在对话内切换模式（早期历史按模式隔离摘要，近期原文共享）。能力分层与扩展规则见 [idoc/Agent能力分层设计.md](idoc/Agent能力分层设计.md)。
 
 ## 技术栈
 
@@ -24,37 +24,42 @@
 ├── README.md                       # 本文件：总览与启动方式
 ├── AGENTS.md                       # 编码 Agent 的迭代指南（人类也可读）
 ├── 版本记录.md                     # 里程碑 tag、提交号与归档链接
-├── backend/                        # Python 后端（FastAPI + LangChain）
+├── backend/                        # Python 后端（单 FastAPI 应用 + LangChain）
 │   ├── README.md                   # 后端说明
 │   ├── src/
-│   │   ├── app/                    # 私厨服务（8001）：agents / api / common / models
-│   │   ├── genshin/                # 原神考据服务（8002）：agents / api / rag / common / models / docs / assets
-│   │   ├── bailian/                # 百炼额度查询与模型选择 SDK（两个服务共用）
+│   │   ├── server.py               # 唯一 FastAPI 入口（8001）
+│   │   ├── shared/                 # 共享底座 + capabilities/ 能力扩展点
+│   │   ├── modes/                  # 能力模式：general / chef / lore
+│   │   ├── domains/                # 领域资产：chef（图片上传）、lore（RAG 检索）
+│   │   ├── bailian/                # 百炼额度查询与模型选择 SDK
+│   │   ├── data/                   # 运行时数据（不提交）：sessions.db / lore/ / legacy/
 │   │   ├── 00-init.ipynb ~ 10-mcp.ipynb   # 课程 notebook
 │   │   └── 07-fastapi.py
+│   ├── scripts/                    # migrate_unify.py 等一次性脚本
+│   ├── tests/                      # 标准库 unittest 测试
 │   ├── pyproject.toml  uv.lock
-│   └── test.py
+│   └── .env                        # 密钥与模型名（不提交）
 ├── frontend/                       # Next.js 前端（静态导出）
 │   ├── src/
 │   │   ├── app/                    # App Router：布局、首页、错误边界、全局样式入口
 │   │   ├── components/             # auth / chat / layout / ui，组件样式使用同目录 *.module.css
 │   │   ├── styles/                 # 全局共享样式：tokens.css（设计变量）与 base.css（reset）
-│   │   ├── config/                 # agents.ts 双 Agent 配置与接口地址
+│   │   ├── config/                 # agents.ts 模式配置（general / chef / lore）
 │   │   ├── hooks/                  # useChat 状态机
 │   │   ├── services/               # 接口与流式适配（chat / events / images / models / sse / stream）
 │   │   └── utils/  types/
-│   ├── .env.local.example          # 两个后端地址示例（复制为 .env.local）
+│   ├── .env.local.example          # 后端地址示例（复制为 .env.local）
 │   ├── out/                        # 生成：npm run build 产物，由 FastAPI 托管
 │   └── package.json  next.config.ts
 ├── docs/                           # 完整课程笔记（Markdown / HTML）
 └── idoc/                           # 专题笔记与临时文件
 ```
 
-密钥与模型名放在 `backend/.env`（已忽略，不会提交）；前端接口地址放在 `frontend/.env.local`（参考 `.env.local.example`）。运行时数据都在各服务自己的 `db/` 目录下（已忽略）：私厨会话在 `backend/src/app/db/personal_chief.db`，原神会话在 `backend/src/genshin/db/genshin_chat.db`，向量库在 `backend/src/genshin/db/milvus.db`；删除对应文件即可重置本地数据。
+密钥与模型名放在 `backend/.env`（已忽略，不会提交）；前端接口地址放在 `frontend/.env.local`（参考 `.env.local.example`）。运行时数据都在 `backend/src/data/`（已忽略）：统一会话库 `sessions.db`、RAG 向量库与缓存 `lore/`、迁移源旧库归档 `legacy/`；删除对应文件即可重置本地数据。
 
 ## 版本与归档
 
-发版时三处代码版本号保持一致：`backend/pyproject.toml`、`backend/src/app/main.py`、`frontend/package.json`（锁文件随之更新）。
+发版时三处代码版本号保持一致：`backend/pyproject.toml`、`backend/src/server.py`、`frontend/package.json`（锁文件随之更新）。
 
 - 当前版本、每个里程碑的 tag、提交号与下载链接：[版本记录.md](版本记录.md)（以该表为准）
 
@@ -129,99 +134,75 @@ uv add langchain-mcp-adapters fastmcp # MCP 示例（10-mcp.ipynb）
 
 ## 运行应用
 
-仓库有两个相互独立的 FastAPI 服务，共用同一份前端：
+仓库只有一个 FastAPI 服务（8001），承载通用 / 私厨 / 考据三种模式；前端共用同一份构建产物。后端命令都在 `backend/` 下执行，前端在 `frontend/`（Next.js 开发端口 3000）。
 
 | 服务 | 目录 | 端口 | 启动入口 |
 | --- | --- | --- | --- |
-| AI 私人厨师 | `backend/src/app` | 8001 | `app.main:app` |
-| 提瓦特考据助手 | `backend/src/genshin` | 8002 | `genshin.main:app` |
+| Agent0 单应用 | `backend/src/server.py` | 8001 | `server:app` |
 
-后端命令都在 `backend/` 下执行，前端在 `frontend/`（Next.js 开发端口 3000）。
-
-### 方式一：多进程开发（推荐）
+### 方式一：开发模式（推荐）
 
 ```bash
-# 终端 1：私厨后端
+# 终端 1：后端（单应用）
 cd backend
 uv sync
-uv run uvicorn app.main:app --port 8001 --reload
+uv run python -m uvicorn server:app --port 8001 --reload
 ```
 
 ```bash
-# 终端 2：原神考据后端（只调试私厨时可不开）
-cd backend
-uv run uvicorn genshin.main:app --port 8002 --reload
-```
-
-```bash
-# 终端 3：前端
+# 终端 2：前端
 cd frontend
 npm ci
 npm run dev
 ```
 
-打开 <http://localhost:3000>，在侧栏切换「AI 私人厨师 / 提瓦特考据助手」。修改 `frontend/src` 保存即热更新；修改 `backend/src` 后由 `--reload` 自动重启。接口文档：<http://127.0.0.1:8001/docs>、<http://127.0.0.1:8002/docs>。未启动 8002 时私厨不受影响，切到原神 Agent 才会报错。
+打开 <http://localhost:3000>，在对话内切换「通用 / AI 私人厨师 / 提瓦特考据助手」（同一会话续接历史）。修改 `frontend/src` 保存即热更新；修改 `backend/src` 后由 `--reload` 自动重启。接口文档：<http://127.0.0.1:8001/docs>。
 
 ### 方式二：单端口演示
 
 ```bash
 cd frontend && npm run build      # 产物固定输出到 frontend/out
-cd ../backend && uv run uvicorn app.main:app --port 8001          # 私厨
-uv run uvicorn genshin.main:app --port 8002                      # 原神考据（需要时）
+cd ../backend && uv run python -m uvicorn server:app --port 8001
 ```
 
-打开 <http://127.0.0.1:8001>（私厨）或 <http://127.0.0.1:8002>（原神考据）。两个服务的 `main.py` 都直接托管 `frontend/out`（可用 `STATIC_DIR` 环境变量覆盖），不需要复制；但两个 Agent 各自请求自己的 `NEXT_PUBLIC_*` 地址，要同时使用两个 Agent 时两个后端都要运行。此模式下前端改动需重新 build。
+打开 <http://127.0.0.1:8001>。`server.py` 直接托管 `frontend/out`（可用 `STATIC_DIR` 环境变量覆盖），不需要复制；三种模式共用同一后端地址。此模式下前端改动需重新 build。
 
 ### 接口一览
 
-启动后端后可在 `/docs` 查看交互文档。
-
-**AI 私人厨师（8001）**
+启动后端后可在 `/docs` 查看交互文档。所有模式共用以下路由：
 
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/models` | 可选模型与百炼剩余额度（实时查询，约 4~5 秒） |
-| POST | `/api/v1/chat/stream` | 流式对话，返回纯文本分片（请求体：`message`、`image_url?`、`thread_id`、`model?`） |
-| GET | `/api/v1/chat/sessions` | 历史会话列表（摘要与毫秒时间戳由后端存储，首次调用会回填旧 checkpoint） |
+| POST | `/api/v1/chat/stream` | 通用/私厨流式对话，返回纯文本分片（请求体：`message`、`image_url?`、`thread_id`、`agent?`、`model?`、`regenerate?`） |
+| POST | `/api/v1/chat/stream/events` | 考据模式结构化 SSE（`thinking` / `text` / `tool_start` / `tool_end` / `usage` / `done` / `error`） |
+| GET | `/api/v1/chat/sessions` | 历史会话列表（跨模式，按 agent 标签区分消息） |
 | PATCH | `/api/v1/chat/sessions/{thread_id}` | 重命名会话 |
 | DELETE | `/api/v1/chat/sessions/{thread_id}` | 删除会话及其 checkpoint |
-| GET | `/api/v1/chat/messages?thread_id=` | 读取会话历史 |
+| GET | `/api/v1/chat/messages?thread_id=` | 读取会话历史（含全部模式消息） |
 | POST | `/api/v1/images` | 上传图片（请求体为图片字节，后端中转 OSS） |
-
-**提瓦特考据助手（8002）**
-
-| 方法 | 路径 | 说明 |
-| --- | --- | --- |
-| GET | `/api/v1/models` | 可选模型与百炼剩余额度 |
-| POST | `/api/v1/chat/stream` | 旧版流式对话，返回纯文本分片 |
-| POST | `/api/v1/chat/stream/events` | 结构化 SSE（`thinking` / `text` / `tool_start` / `tool_end` / `usage` / `done` / `error`），前端默认使用 |
-| GET | `/api/v1/chat/sessions` | 历史会话列表 |
-| PATCH | `/api/v1/chat/sessions/{thread_id}` | 重命名会话 |
-| DELETE | `/api/v1/chat/sessions/{thread_id}` | 删除会话及其 checkpoint |
-| GET | `/api/v1/chat/messages?thread_id=` | 读取会话历史 |
-| POST | `/api/v1/images` | 上传图片（后端中转 OSS） |
 | GET | `/api/v1/rag/status` | 知识库状态：collection、schema 版本、embedding 模型、混合检索/重排开关与各素材入库明细 |
 
-`POST /api/v1/images` 只接受 jpg / png / gif / webp，单张不超过 5MB，每个 IP 每分钟最多 20 次；返回的对象为公共读，模型和浏览器直接按 `url` 取图。两个服务各自独立实现这份校验。
+`POST /api/v1/images` 只接受 jpg / png / gif / webp，单张不超过 5MB，每个 IP 每分钟最多 20 次；返回的对象为公共读，模型和浏览器直接按 `url` 取图。
 
-会话已改为多会话：会话摘要表（`chat_sessions`）与消息 checkpoint 都由后端 SQLite 统一保存，前端侧栏可新建、切换、重命名、删除，`localStorage` 只记录当前选中的 `thread_id`。
+会话模型：一个 `thread_id` 一条会话，可在对话内切换模式；消息与摘要带 `agent` 标签（`general`/`chef`/`lore`），早期历史只注入当前模式摘要，近期原文跨模式共享。能力分层与新增模式步骤见 [idoc/Agent能力分层设计.md](idoc/Agent能力分层设计.md)。
 
-### 原神世界观 Agent（8002）
+### 提瓦特考据模式
 
-- 独立包 `backend/src/genshin`，不依赖 `app` 包，共用 `bailian` SDK 与 `backend/.env`；会话存在 `backend/src/genshin/db/genshin_chat.db`，与私厨互不干扰。
-- 知识库：`backend/src/genshin/assets/` 下的原始素材经 MinerU 离线解析 → 结构感知切分 → `text-embedding-v4` 向量化与 BM25 稀疏向量写入 Milvus Lite（`backend/src/genshin/db/milvus.db`，collection `genshin_lore_v2`）。在线问答先调用 `retrieve_lore` 做 dense + BM25 混合检索与 RRF 融合，再经 `qwen3-rerank` 重排（失败自动降级为 RRF）；资料库未覆盖时可调用 `web_search` 补充并区分来源。
+- 领域资产在 `backend/src/domains/lore/`，RAG 数据在 `backend/src/data/lore/`（纯 ASCII 路径，FAISS 要求），与统一会话库同进程不同文件。
+- 知识库：原始素材经 MinerU 离线解析 → 结构感知切分 → `text-embedding-v4` 向量化与 BM25 稀疏向量写入 Milvus Lite（`backend/src/data/lore/milvus.db`，collection `genshin_lore_v2`）。在线问答先调用 `retrieve_lore` 做 dense + BM25 混合检索与 RRF 融合，再经 `qwen3-rerank` 重排（失败自动降级为 RRF）；资料库未覆盖时可调用 `web_search` 补充并区分来源。
 - 对话上下文支持裁剪中间件（历史轮数、工具结果长度等上限），只压缩发给模型的请求，checkpoint 仍保留完整历史供前端回放。
 
-离线入库与评估（`ingest` 不随服务启动；Milvus Lite 是单进程文件库，入库时不要同时开着 8002 服务）：
+离线入库与评估（`ingest` 不随服务启动；Milvus Lite 是单进程文件库，入库时不要同时开着 8001 服务）：
 
 ```bash
 cd backend
-uv run python -m genshin.rag.ingest --dry-run   # 只打印计划，不调用外部服务
-uv run python -m genshin.rag.ingest             # 解析并写入向量库，支持 --parts / --images / --force / --rebuild
-uv run python -m genshin.rag.evaluate           # 检索评估
+PYTHONPATH=src uv run python -m domains.lore.rag.ingest --dry-run   # 只打印计划，不调用外部服务
+PYTHONPATH=src uv run python -m domains.lore.rag.ingest             # 解析并写入向量库，支持 --parts / --images / --force / --rebuild
+PYTHONPATH=src uv run python -m domains.lore.rag.evaluate           # 检索评估
 ```
 
-前端在 `frontend/src/config/agents.ts` 中配置两个 Agent 的接口地址与文案；原神会话会展示考据过程面板（思考、工具调用与来源）和回答的 token 用量。知识库缺素材时仍可启动服务，但检索会为空，先看 `/api/v1/rag/status` 与入库日志。设计说明见 `backend/src/genshin/docs/原神世界观Agent-架构设计.md`（个别旧接口已演进，以本文接口表与代码路由为准）。
+前端在 `frontend/src/config/agents.ts` 中配置各模式文案；考据会话会展示考据过程面板（思考、工具调用与来源）和回答的 token 用量。知识库缺素材时仍可启动服务，但检索会为空，先看 `/api/v1/rag/status` 与入库日志。设计说明见 `idoc/原神世界观Agent-架构设计.md`（历史方案，个别旧接口已演进，以本文接口表与代码路由为准）。
 
 ### 前端接口地址
 
@@ -257,8 +238,8 @@ NEXT_PUBLIC_GENSHIN_API_BASE=http://localhost:8002
 - **不要用 `npm start`**：`output: "export"` 下 Next.js 会直接报错，请用 FastAPI 托管，或任意静态文件服务器。
 - **npm ci 失败**：多为网络或镜像问题，配置 npm 镜像后重试；不要把 `node_modules` 提交进仓库。
 - **上传图片返回 502**：看后端日志里的 OSS 报错。`OSS_REGION` 与桶所在地域不一致会报 403（must be addressed using the specified endpoint）；桶禁止公共访问时，对象级 `public-read` 也会失败。
-- **原神 Agent 请求报错**：确认 8002 服务已启动；若对话正常但回答缺少资料库依据，检查 `/api/v1/rag/status`，多半是 `assets/` 为空或尚未执行入库脚本。入库成功后无需重启服务。
-- **Milvus Lite 报错或数据异常**：它是单进程文件库，入库脚本与 8002 服务不要同时打开 `milvus.db`；Windows 上工程路径尽量保持纯 ASCII（避免中文路径导致 FAISS 读写异常）。
+- **考据模式回答缺少资料库依据**：检查 `/api/v1/rag/status`，多半是素材为空或尚未执行入库脚本。入库成功后无需重启服务。
+- **Milvus Lite 报错或数据异常**：它是单进程文件库，入库脚本与 8001 服务不要同时打开 `milvus.db`；Windows 上工程路径尽量保持纯 ASCII（避免中文路径导致 FAISS 读写异常）。
 - **重排不生效**：`qwen3-rerank` 接口失败或超时会自动降级为 RRF，日志里有告警；可设置 `GENSHIN_RERANK_ENABLED=false` 关闭重排。
 - **根目录的 `.venv`**：是目录迁移前遗留，实际依赖在 `backend/.venv`，不要使用或提交。
 
