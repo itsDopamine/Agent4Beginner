@@ -5,7 +5,25 @@
 
 from __future__ import annotations
 
+import re
 from typing import Any
+
+# 搜索摘要清洗：聚合搜索常把网页里的 Markdown 图片/链接语法与裸 URL 混进 snippet，
+# 且片段经常被截断成畸形语法（如 `!(!标题![`、`![(w=750&h=500)`）。这里做宽容的
+# 纯文本化兜底，与前端 SourceItem.cleanSnippet 保持同一套规则。
+_MD_IMAGE_RE = re.compile(r"!\[[^\]]*\]\([^)]*\)")
+_MD_LINK_RE = re.compile(r"\[([^\]]+)\]\([^)]*\)")
+# 畸形图片：![ 后紧跟 ( 参数 或 alt+URL，但缺右括号（被截断）
+_MD_BAD_IMAGE_RE = re.compile(r"!\[[^\]]*\([^)\s]*")
+# 残留的 ](url 与孤立标记（只删标记本身，不吞后面的正文）
+_MD_DANGLING_RES = (
+    re.compile(r"\]\([^)\s]*"),
+    re.compile(r"!\["),
+)
+_BARE_URL_RE = re.compile(r"https?://[^\s<>\"'，。；）】]+")
+_NOISE_RE = re.compile(r"[\[\]!()<>]")
+_CONTROL_RE = re.compile(r"[\u0000-\u001f\u007f]")
+_WS_RE = re.compile(r"\s+")
 
 
 def content_to_text(content: Any, *, join_sep: str = " ", image_placeholder: str = "") -> str:
@@ -76,4 +94,26 @@ def extract_query(args: Any) -> str:
     return ""
 
 
-__all__ = ["content_to_text", "extract_query", "extract_reasoning"]
+def clean_snippet(raw: Any) -> str:
+    """把搜索摘要里的 Markdown 图片/链接语法与裸 URL 清洗成可读纯文本。
+
+    前端有一份等价实现做兜底；这里在来源入库前先清洗一次，避免脏数据落库。
+    """
+    text = raw if isinstance(raw, str) else str(raw or "")
+    text = _MD_IMAGE_RE.sub(" ", text)
+    text = _MD_LINK_RE.sub(r"\1", text)
+    text = _MD_BAD_IMAGE_RE.sub(" ", text)
+    # 反复剥离孤立碎片直到稳定（覆盖嵌套、截断情形）
+    for _ in range(8):
+        before = text
+        for pattern in _MD_DANGLING_RES:
+            text = pattern.sub(" ", text)
+        if text == before:
+            break
+    text = _BARE_URL_RE.sub(" ", text)
+    text = _NOISE_RE.sub(" ", text)
+    text = _CONTROL_RE.sub(" ", text)
+    return _WS_RE.sub(" ", text).strip()
+
+
+__all__ = ["clean_snippet", "content_to_text", "extract_query", "extract_reasoning"]
