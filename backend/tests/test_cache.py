@@ -103,7 +103,7 @@ class _Emb:
 
 class RetrievalCacheTests(unittest.TestCase):
     def setUp(self):
-        import genshin.rag.retriever as rt
+        import domains.lore.rag.retriever as rt
 
         self.rt = rt
         self.clock = FakeClock()
@@ -214,7 +214,7 @@ class RetrievalCacheTests(unittest.TestCase):
         self.assertEqual(after["hits"], before["hits"])
 
     def test_evaluate_case_disables_cache(self):
-        import genshin.rag.evaluate as evaluate
+        import domains.lore.rag.evaluate as evaluate
 
         recorded: list[dict] = []
 
@@ -239,7 +239,7 @@ class RetrievalCacheTests(unittest.TestCase):
 
 class RetrieveContextTests(unittest.TestCase):
     def setUp(self):
-        import genshin.rag.retriever as rt
+        import domains.lore.rag.retriever as rt
 
         self.rt = rt
         self.patch = mock.patch.object(rt, "get_hits")
