@@ -87,7 +87,7 @@ def build_chat_router() -> APIRouter:
 
     @router.post("/chat/stream/events")
     async def chat_stream_events(request: ChatRequest, user_id: str = Depends(get_user_id)):
-        # 兼容别名：强制 SSE 事件输出（历史前端 lore 客户端使用）
+        # 兼容别名：强制 SSE 事件输出（历史前端 genshin 客户端使用）
         return await _stream_response(request, user_id, force_events=True)
 
     return router

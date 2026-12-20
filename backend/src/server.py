@@ -1,6 +1,6 @@
 """单应用入口（8001）：身份/账号/CORS/静态 + 统一 /api/v1 路由。
 
-所有能力模式（general/chef/lore）共用一个应用、一个会话库、一个 thread_id 空间。
+所有能力模式（general/chef/genshin）共用一个应用、一个会话库、一个 thread_id 空间。
 启动：cd backend && uv run uvicorn server:app --port 8001 --reload
 """
 
@@ -9,7 +9,7 @@ from __future__ import annotations
 from fastapi import APIRouter
 
 from domains.chef import images as images_api
-from domains.lore import rag_status as rag_api
+from domains.genshin import rag_status as rag_api
 from shared import orchestrator
 from shared.chat_routes import build_session_router
 from shared.config import DEFAULT_MODEL

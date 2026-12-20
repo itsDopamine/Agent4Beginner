@@ -10,7 +10,7 @@ import os
 
 import httpx
 
-from domains.lore.config import RERANK_MODEL, RERANK_TIMEOUT, RERANK_URL
+from domains.genshin.config import RERANK_MODEL, RERANK_TIMEOUT, RERANK_URL
 from shared.common_logger import logger
 
 

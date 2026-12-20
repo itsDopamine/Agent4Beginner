@@ -10,7 +10,7 @@ from typing import Callable, Iterator
 from modes.base import BaseMode, ModeConfig
 from modes.chef import CHEF_CONFIG
 from modes.general import GENERAL_CONFIG
-from modes.lore import LORE_CONFIG, LoreMode
+from modes.genshin import GENSHIN_CONFIG, GenshinMode
 
 # key -> (config, mode 类)。mode 类缺省用 BaseMode。
 _REGISTRY: dict[str, tuple[ModeConfig, type[BaseMode]]] = {}
@@ -23,7 +23,7 @@ def register(config: ModeConfig, mode_cls: type[BaseMode] = BaseMode) -> None:
 # 内置三种模式
 register(GENERAL_CONFIG)
 register(CHEF_CONFIG)
-register(LORE_CONFIG, LoreMode)
+register(GENSHIN_CONFIG, GenshinMode)
 
 
 def get_spec(key: str) -> tuple[ModeConfig, type[BaseMode]]:
