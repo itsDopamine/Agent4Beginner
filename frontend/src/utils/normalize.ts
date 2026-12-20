@@ -55,6 +55,7 @@ export function normalizeSource(value: unknown): ProcessSource | null {
     if (!source) return null;
     const docType = pickString(record, "doc_type", "docType");
     const page = pickPositiveInt(record, "page");
+    const ref = pickPositiveInt(record, "ref");
     return {
         source,
         location: pickString(record, "location"),
@@ -62,6 +63,7 @@ export function normalizeSource(value: unknown): ProcessSource | null {
         url: pickString(record, "url"),
         ...(docType ? {docType} : {}),
         ...(page !== undefined ? {page} : {}),
+        ...(ref !== undefined ? {ref} : {}),
     };
 }
 

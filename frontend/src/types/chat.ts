@@ -47,6 +47,8 @@ export interface ProcessSource {
     url?: string;
     docType?: string;
     page?: number;
+    // 工具分配的全局唯一引用编号，与正文里的 [n] 对应；模型未引用则不展示。
+    ref?: number;
 }
 
 // Agent 工具调用步骤（对应后端 tool_start / tool_end 事件）

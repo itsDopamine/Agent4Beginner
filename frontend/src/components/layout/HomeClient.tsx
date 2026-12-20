@@ -13,9 +13,10 @@ import {AppSidebar} from "@/components/layout/AppSidebar";
 import {WorkspaceHeader} from "@/components/layout/WorkspaceHeader";
 import {useChat} from "@/hooks/useChat";
 import {AGENTS, DEFAULT_AGENT, isAgentKey} from "@/config/agents";
+import {collectCitedSources} from "@/utils/citations";
 import styles from "./HomeClient.module.css";
 import {cx} from "@/utils/classes";
-import type {AgentKey, ProcessSource} from "@/types/chat";
+import type {AgentKey} from "@/types/chat";
 
 // Markdown 渲染依赖（react-markdown / remark-gfm）按需加载，空会话首屏不引入。
 const ChatMessage = dynamic(
@@ -33,23 +34,21 @@ const ChatMessage = dynamic(
 
 const NEAR_BOTTOM_THRESHOLD = 80;
 
-// 顶栏统计：汇总本次会话所有助手消息引用过的来源，按内容去重。
+// 顶栏统计：只数本次会话里被正文 [n] 实际引用过的来源，与回答下方的来源区口径一致。
 function countSessionSources(messages: ReturnType<typeof useChat>["messages"]): number {
     const seen = new Set<string>();
     for (const message of messages) {
-        for (const step of message.steps ?? []) {
-            for (const source of step.sources ?? []) {
-                const item: ProcessSource = source;
-                seen.add(
-                    [
-                        item.source,
-                        item.location ?? "",
-                        item.url ?? "",
-                        item.page ?? "",
-                        item.snippet ?? "",
-                    ].join("|")
-                );
-            }
+        if (message.role !== "assistant") continue;
+        for (const item of collectCitedSources(message)) {
+            seen.add(
+                [
+                    item.ref ?? "",
+                    item.source,
+                    item.location ?? "",
+                    item.url ?? "",
+                    item.page ?? "",
+                ].join("|")
+            );
         }
     }
     return seen.size;

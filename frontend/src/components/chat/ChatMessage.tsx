@@ -14,7 +14,8 @@ import {AgentGlyph} from "@/components/chat/AgentPicker";
 import {ProcessPanel} from "@/components/chat/ProcessPanel";
 import {SourceList} from "@/components/chat/SourceList";
 import {formatMessageTime, formatTokenCount} from "@/utils/format";
-import type {AgentKey, Message, ProcessSource} from "@/types/chat";
+import {collectCitedSources} from "@/utils/citations";
+import type {AgentKey, Message} from "@/types/chat";
 import styles from "./ChatMessage.module.css";
 import {cx} from "@/utils/classes";
 
@@ -24,27 +25,6 @@ interface ChatMessageProps {
     imageAlt?: string;
     canRegenerate?: boolean;
     onRegenerate?: () => void;
-}
-
-function collectSources(message: Message): ProcessSource[] {
-    if (!message.steps) return [];
-    const result: ProcessSource[] = [];
-    const seen = new Set<string>();
-    for (const step of message.steps) {
-        for (const source of step.sources ?? []) {
-            const key = [
-                source.source,
-                source.location ?? "",
-                source.url ?? "",
-                source.page ?? "",
-                source.snippet ?? "",
-            ].join("|");
-            if (seen.has(key)) continue;
-            seen.add(key);
-            result.push(source);
-        }
-    }
-    return result;
 }
 
 function fallbackCopyText(text: string): boolean {
@@ -80,7 +60,8 @@ export function ChatMessage({
     );
     const streaming = Boolean(message.loading || message.streaming);
     const time = formatMessageTime(message.timestamp);
-    const sources = isUser ? [] : collectSources(message);
+    // 参考来源由模型在正文里的 [n] 引用驱动：没引用就不显示，引用了才显示被引用项。
+    const sources = isUser ? [] : collectCitedSources(message);
     // 历史消息可能带旧模式 key（如改名前的 lore）；非法值回退到默认，避免 AGENTS[key] 为 undefined 导致整页崩溃
     const agentKey: AgentKey = isAgentKey(message.agent) ? message.agent : DEFAULT_AGENT;
     const agentConfig = AGENTS[agentKey];
