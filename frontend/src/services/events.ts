@@ -133,7 +133,7 @@ export async function streamChatEvents(
     handlers: ChatEventHandlers,
     options: StreamChatEventsOptions
 ): Promise<void> {
-    const {threadId, model, agent = "lore", regenerate = false, signal} = options;
+    const {threadId, model, agent = "genshin", regenerate = false, signal} = options;
     let finished = false;
 
     const handleFrame = (frame: string) => {

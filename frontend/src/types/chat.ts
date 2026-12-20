@@ -5,7 +5,7 @@
 export type MessageRole = "user" | "assistant" | "system";
 
 // 模式 key：与后端 modes/registry.py 保持一致。单 thread 内可切换，消息带 agent 标签。
-export type AgentKey = "general" | "chef" | "lore";
+export type AgentKey = "general" | "chef" | "genshin";
 
 // 多模态消息内容项
 export type MessageContentPart =

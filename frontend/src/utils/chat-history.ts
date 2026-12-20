@@ -33,7 +33,7 @@ interface RawStep {
 }
 
 function normalizeAgent(value: unknown): AgentKey | undefined {
-    return value === "general" || value === "chef" || value === "lore"
+    return value === "general" || value === "chef" || value === "genshin"
         ? value
         : undefined;
 }
