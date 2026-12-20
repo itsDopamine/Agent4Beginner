@@ -100,7 +100,10 @@ export function SourceItem({source, index}: SourceItemProps) {
 
     if (expandable) {
         return (
-            <li className={cx(styles, "source-item", "source-item--expandable", index !== undefined && "source-item--card")}>
+            <li
+                id={typeof index === "number" ? `source-${index}` : undefined}
+                className={cx(styles, "source-item", "source-item--expandable", index !== undefined && "source-item--card")}
+            >
                 <details className={cx(styles, "source-item__details")}>
                     <summary className={cx(styles, "source-item__summary")}>
                         {head}
@@ -120,7 +123,10 @@ export function SourceItem({source, index}: SourceItemProps) {
     }
 
     return (
-        <li className={cx(styles, "source-item", index !== undefined && "source-item--card")}>
+        <li
+            id={typeof index === "number" ? `source-${index}` : undefined}
+            className={cx(styles, "source-item", index !== undefined && "source-item--card")}
+        >
             {head}
         </li>
     );
