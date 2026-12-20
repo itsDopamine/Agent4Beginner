@@ -67,3 +67,13 @@
 .status-button:hover {
   background: var(--accent-strong);
 }
+
+.status-button--subtle {
+  background: transparent;
+  color: var(--ink-soft);
+  border-color: var(--line-strong);
+}
+
+.status-button--subtle:hover {
+  background: var(--surface-muted);
+}
