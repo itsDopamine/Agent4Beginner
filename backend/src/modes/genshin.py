@@ -12,14 +12,9 @@ import time
 from dataclasses import dataclass, field, replace
 from typing import Any, AsyncIterator
 
-from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
-from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langchain_core.tools import tool
-from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from domains.genshin.config import (
-    MAX_MODEL_CALLS_PER_TURN,
-    MAX_TOOL_CALLS_PER_TURN,
     MODEL_MAX_RETRIES,
     MODEL_MAX_TOKENS,
     MODEL_TEMPERATURE,
@@ -33,10 +28,10 @@ from modes.base import (
     ModeConfig,
     StreamState,
 )
+from shared import config as app_config
 from shared.capabilities.models import map_request_params, reasoning_model_factory
-from shared.capabilities.tools import _clip_tool_output
 from shared.schemas import ChatRequest
-from shared.text import content_to_text
+from shared.text import clip_tool_output
 
 # ---- 考据专用 RAG 工具（领域新增，不进基础层） ----
 @tool(
@@ -57,7 +52,7 @@ async def retrieve_lore(query: str) -> tuple[str, dict[str, Any]]:
     else:
         summary, status = f"命中 {len(sources)} 条资料", "done"
     return (
-        _clip_tool_output(text, 5000),
+        clip_tool_output(text, app_config.TOOL_RESULT_MAX_CHARS),
         {"sources": sources, "status": status, "summary": summary},
     )
 
@@ -67,16 +62,6 @@ class ChatContext:
     user_id: str = ""
     agent: str = "genshin"
     extra_body: dict[str, Any] = field(default_factory=dict)
-
-
-def _genshin_middleware() -> list[Any]:
-    """考据模式额外中间件工厂：仅限流；上下文裁剪由基类共享 ContextMiddleware 承担。"""
-    result: list[Any] = []
-    if MAX_TOOL_CALLS_PER_TURN > 0:
-        result.append(ToolCallLimitMiddleware(tool_name=None, run_limit=MAX_TOOL_CALLS_PER_TURN, exit_behavior="continue"))
-    if MAX_MODEL_CALLS_PER_TURN > 0:
-        result.append(ModelCallLimitMiddleware(run_limit=MAX_MODEL_CALLS_PER_TURN, exit_behavior="end"))
-    return result
 
 
 def _make_genshin_model_factory() -> Any:
@@ -97,10 +82,8 @@ GENSHIN_CONFIG: ModeConfig = replace(
     key="genshin",
     title="提瓦特考据助手",
     tools=(retrieve_lore,),
-    extra_middleware=(_genshin_middleware,),
     model_factory=_make_genshin_model_factory(),
     stream_kind=STREAM_EVENTS,
-    enable_context=True,  # 共享近期 + 只注入当前模式摘要（基类 ContextMiddleware）
     context_schema=ChatContext,
     default_error="考据失败，请稍后再试。",
 )
@@ -125,7 +108,7 @@ class GenshinMode(BaseMode):
         state = StreamState()
         try:
             agent = await self.get_agent(request.model)
-            thread_config = self.build_config(request.thread_id, user_id)
+            thread_config = self.build_config(request.thread_id)
             if request.regenerate:
                 await self._reset_tail(agent, thread_config)
                 messages: list[Any] = []
@@ -146,7 +129,7 @@ class GenshinMode(BaseMode):
             yield ("done", {"thread_id": request.thread_id})
         except asyncio.CancelledError:
             if agent is not None:
-                self._cleanup_after_cancel(agent, self.build_config(request.thread_id, user_id))
+                await self._cleanup_after_cancel(agent, self.build_config(request.thread_id))
             raise
         except TimeoutError:
             yield ("error", {"message": "模型响应超时，请稍后重试。"})
@@ -154,38 +137,6 @@ class GenshinMode(BaseMode):
             logger.exception("考据回答失败")
             yield ("error", {"message": self.friendly_error(exc)})
 
-    @staticmethod
-    def _last_human_index(messages: list[Any]) -> int | None:
-        """倒序找最后一条 HumanMessage 的下标，供重置/取消清理共用。"""
-        for i in range(len(messages) - 1, -1, -1):
-            if isinstance(messages[i], HumanMessage):
-                return i
-        return None
-
-    async def _reset_tail(self, agent: Any, config: dict[str, Any]) -> None:
-        state = await agent.aget_state(config)
-        messages = list((state.values or {}).get("messages") or []) if state else []
-        last_human = self._last_human_index(messages)
-        if last_human is None:
-            return
-        await agent.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages[: last_human + 1]]})
-
-    def _cleanup_after_cancel(self, agent: Any, config: dict[str, Any]) -> None:
-        try:
-            state = agent.get_state(config)
-            messages = list((state.values or {}).get("messages") or []) if state else []
-            last_human = self._last_human_index(messages)
-            if last_human is None:
-                return
-            tail = messages[last_human + 1:]
-            if not tail:
-                return
-            last = tail[-1]
-            if isinstance(last, AIMessage) and not last.tool_calls and content_to_text(last.content).strip():
-                return
-            agent.update_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages[: last_human + 1]]})
-        except Exception:
-            logger.exception("清理取消状态失败")
 
 
 __all__ = ["GENSHIN_CONFIG", "GenshinMode", "ChatContext", "retrieve_lore"]

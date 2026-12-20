@@ -29,9 +29,8 @@ _modes: dict[str, BaseMode] = {}
 
 def _get_mode(key: str) -> BaseMode:
     config, mode_cls = registry.get_spec(key)
-    if config.key not in _modes:
-        _modes[config.key] = mode_cls(config, _runtime)
-    return _modes[config.key]
+    # setdefault 保证并发首请求下只有一个实例被发布，不返回不一致引用。
+    return _modes.setdefault(config.key, mode_cls(config, _runtime))
 
 
 def sse_frame(event: str, data: dict[str, Any]) -> str:

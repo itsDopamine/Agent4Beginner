@@ -50,6 +50,47 @@ def _env_csv(name: str, default: str) -> list[str]:
     return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
 
 
+def _env_nonneg_int(*names: str, default: int) -> int:
+    """按多个键名依次查找，取第一个显式设置值；非法值回退默认，负值归零。
+
+    统一预算解析入口：带 try/except，避免非法环境变量让每次模型调用崩溃。
+    """
+    for name in names:
+        raw = (os.getenv(name) or "").strip()
+        if not raw:
+            continue
+        try:
+            return max(0, int(raw))
+        except ValueError:
+            return default
+    return max(0, default)
+
+
+# ---- Agent 运行预算（基础能力，所有模式统一启用） ----
+# 调用上限防 agent 工具循环失控；上下文预算防多轮/多工具结果把输入 token 撑爆。
+# 默认开启（不再是 0=不限），可用环境变量覆盖；设为 0 仅关闭该项，属显式决定。
+MAX_TOOL_CALLS_PER_TURN = _env_nonneg_int("AGENT_MAX_TOOL_CALLS_PER_TURN", default=4)
+MAX_MODEL_CALLS_PER_TURN = _env_nonneg_int("AGENT_MAX_MODEL_CALLS_PER_TURN", default=6)
+
+# 上下文组装预算：近期轮数、历史回答/摘要长度、当前轮工具结果总量。
+HISTORY_MAX_TURNS = _env_nonneg_int("AGENT_HISTORY_MAX_TURNS", default=4)
+HISTORY_ANSWER_MAX_CHARS = _env_nonneg_int("AGENT_HISTORY_ANSWER_MAX_CHARS", default=1200)
+HISTORY_DIGEST_MAX_CHARS = _env_nonneg_int("AGENT_HISTORY_DIGEST_MAX_CHARS", default=1000)
+CURRENT_TURN_TOOL_BUDGET_CHARS = _env_nonneg_int(
+    "AGENT_CURRENT_TURN_TOOL_BUDGET_CHARS", default=10000
+)
+# 工具结果裁剪上限：通用键优先，保留领域旧键兼容。
+WEB_SEARCH_MAX_CHARS = _env_nonneg_int(
+    "AGENT_WEB_SEARCH_MAX_CHARS", "GENSHIN_WEB_SEARCH_MAX_CHARS", default=2000
+)
+TOOL_RESULT_MAX_CHARS = _env_nonneg_int(
+    "AGENT_TOOL_RESULT_MAX_CHARS", "GENSHIN_RETRIEVE_RESULT_MAX_CHARS", default=5000
+)
+# 给模型看的来源目录：每条附带的摘要片段长度。0=不带摘要（退化为旧行为）。
+CATALOG_SNIPPET_CHARS = _env_nonneg_int("AGENT_CATALOG_SNIPPET_CHARS", default=160)
+# 中间工具轮里模型思考字段的保留长度：思考主要用于展示，回传过多会放大 token。
+REASONING_MAX_CHARS = _env_nonneg_int("AGENT_REASONING_MAX_CHARS", default=600)
+
 # 模型选择器优先展示的模型与类型兜底；顺序即展示优先级。
 PREFERRED_MODELS = _env_csv(
     "AGENT_PREFERRED_MODELS",
@@ -89,4 +130,8 @@ __all__ = [
     "SESSION_DB_PATH", "DEFAULT_MODEL", "STATIC_CANDIDATES", "resolve_static_dir",
     "PREFERRED_MODELS", "MODEL_TYPES", "EXPOSED_MODEL_TYPES", "RESULT_LIMIT",
     "MODELS_EXCLUDE", "MODEL_BASE_URL", "MODEL_API_KEY",
+    "MAX_TOOL_CALLS_PER_TURN", "MAX_MODEL_CALLS_PER_TURN",
+    "HISTORY_MAX_TURNS", "HISTORY_ANSWER_MAX_CHARS", "HISTORY_DIGEST_MAX_CHARS",
+    "CURRENT_TURN_TOOL_BUDGET_CHARS", "WEB_SEARCH_MAX_CHARS", "TOOL_RESULT_MAX_CHARS",
+    "CATALOG_SNIPPET_CHARS", "REASONING_MAX_CHARS",
 ]

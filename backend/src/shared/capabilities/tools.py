@@ -15,19 +15,14 @@ from typing import Any, Iterable
 import httpx
 from langchain_core.tools import BaseTool, tool
 
+from shared import config as app_config
 from shared.capabilities.citations import attach_refs, format_catalog
-from shared.text import clean_snippet, content_to_text
+from shared.text import clean_snippet, clip_tool_output, content_to_text
 
 DEFAULT_SEARCH_URL = "https://uapis.cn/api/v1/search/aggregate"
 
 # 从非结构化文本里兜底提取 URL 时排除常见中英文标点，避免把标点带进链接。
 _URL_FALLBACK_RE = re.compile(r"https?://[^\s<>\"'，。；、）】]+")
-
-
-def _clip_tool_output(text: str, limit: int) -> str:
-    if limit <= 0 or len(text) <= limit:
-        return text
-    return text[:limit].rstrip() + f"\n…（工具结果过长已截断，原 {len(text)} 字）"
 
 
 def normalize_web_sources(results: Any, limit: int = 5) -> list[dict[str, Any]]:
@@ -99,7 +94,7 @@ async def web_search(query: str) -> tuple[str, dict[str, Any]]:
     if api_key := os.getenv("UAPIS_API_KEY"):
         headers["Authorization"] = f"Bearer {api_key}"
     timeout = float(os.getenv("SEARCH_TIMEOUT_MS", "10000")) / 1000
-    max_chars = int(os.getenv("WEB_SEARCH_MAX_CHARS", "2000"))
+    max_chars = app_config.WEB_SEARCH_MAX_CHARS
     try:
         async with httpx.AsyncClient(timeout=timeout) as client:
             resp = await client.post(url, json={"query": query}, headers=headers)
@@ -125,7 +120,7 @@ async def web_search(query: str) -> tuple[str, dict[str, Any]]:
     # 工具自描述摘要与计数：基类透传即可，不再用正则去反解上面的正文文案。
     summary = f"网络搜索返回 {total} 条结果" if total else "网络搜索已完成"
     return (
-        _clip_tool_output(text, max_chars),
+        clip_tool_output(text, max_chars),
         {
             "sources": sources,
             "status": "done",

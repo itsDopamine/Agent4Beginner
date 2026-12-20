@@ -11,6 +11,7 @@
 
 from __future__ import annotations
 
+import asyncio
 import os
 import re
 import threading
@@ -20,6 +21,7 @@ from typing import Any
 from langchain.agents.middleware import AgentMiddleware, ModelRequest, ModelResponse
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
+from shared import config as app_config
 from shared.common_logger import logger
 from shared.text import content_to_text
 
@@ -30,13 +32,23 @@ _SOURCE_HEADER_RE = re.compile(r"^(?:【\d+】|\[\d+\])\s*来源[:：].+$", re.M
 _FAILURE_TTL_SECONDS = 600
 
 
-def _env_int(*names: str, default: int) -> int:
-    """按给定的多个键名依次查找，取第一个显式设置的值；都没设置用默认值。"""
-    for name in names:
-        raw = os.getenv(name)
-        if raw is not None and raw.strip():
-            return max(0, int(raw))
-    return max(0, default)
+def context_value(context: Any, name: str, default: Any = None) -> Any:
+    """统一读取 runtime.context 字段，兼容 dict 与 dataclass 两种形状。
+
+    新模式可以传裸 dict 或 AgentContext 对象，所有中间件/工具都走这里，
+    不再各自写 isinstance 分支；这是 context 形状兼容的单一事实源。
+    """
+    if isinstance(context, dict):
+        return context.get(name, default)
+    if context is not None:
+        return getattr(context, name, default)
+    return default
+
+
+def context_field(context: Any, name: str, default: str = "") -> str:
+    """context_value 的字符串版本。"""
+    value = context_value(context, name)
+    return str(value) if value is not None else default
 
 
 def _clip_text(text: str, limit: int, note: str) -> str:
@@ -118,24 +130,46 @@ def _rule_digest(older_turns: list[list[Any]], max_chars: int) -> list[str]:
     return entries
 
 
+def _trim_reasoning(msg: AIMessage) -> AIMessage:
+    """裁剪中间工具轮 AIMessage 的思考字段。
+
+    思考内容主要用于前端展示，回传给模型对后续作答无益；循环累积时它们是隐形的
+    token 放大器。只裁 additional_kwargs 里的字符串字段，不动 content/tool_calls，
+    避免破坏 tool_call_id 对应关系。
+    """
+    limit = app_config.REASONING_MAX_CHARS
+    if limit <= 0:
+        return msg
+    additional = getattr(msg, "additional_kwargs", None) or {}
+    patched: dict[str, Any] | None = None
+    for key in ("reasoning_content", "reasoning"):
+        value = additional.get(key)
+        if isinstance(value, str) and len(value) > limit:
+            if patched is None:
+                patched = dict(additional)
+            patched[key] = value[:limit].rstrip() + "…（思考已截断）"
+    if patched is None:
+        return msg
+    return msg.model_copy(update={"additional_kwargs": patched})
+
+
 def _trim_current_turn(messages: list[Any], tool_budget: int) -> list[Any]:
     trimmed: list[Any] = []
     for msg in messages:
         if isinstance(msg, ToolMessage):
             text = content_to_text(msg.content)
-            # 通用键名优先，兼容旧 GENSHIN_* 配置；工具名仅用于选默认预算，不绑定模式。
+            # 预算统一在 shared.config（含旧键兼容）；工具名仅用于选默认预算，不绑定模式。
             if msg.name == "web_search":
-                limit = _env_int(
-                    "AGENT_WEB_SEARCH_MAX_CHARS", "GENSHIN_WEB_SEARCH_MAX_CHARS", default=2000
-                )
+                limit = app_config.WEB_SEARCH_MAX_CHARS
             else:
-                limit = _env_int(
-                    "AGENT_TOOL_RESULT_MAX_CHARS", "GENSHIN_RETRIEVE_RESULT_MAX_CHARS", default=5000
-                )
+                limit = app_config.TOOL_RESULT_MAX_CHARS
             clipped = _clip_text(text, limit, "工具结果过长已截断")
             trimmed.append(
                 msg.model_copy(update={"content": clipped}) if clipped != text else msg
             )
+        elif isinstance(msg, AIMessage) and msg.tool_calls:
+            # 只有发起工具调用的中间 AIMessage 需要裁思考；最终回答的思考保留给用户看。
+            trimmed.append(_trim_reasoning(msg))
         else:
             trimmed.append(msg)
     if tool_budget > 0:
@@ -164,10 +198,10 @@ def trim_messages_for_model(
 
     agent 非空时，较早轮次只保留当前模式自己的，近期 N 轮原文仍跨模式共享。
     """
-    max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", default=4)
-    answer_max = _env_int("AGENT_HISTORY_ANSWER_MAX_CHARS", default=1200)
-    digest_max = _env_int("AGENT_HISTORY_DIGEST_MAX_CHARS", default=1000)
-    tool_budget = _env_int("AGENT_CURRENT_TURN_TOOL_BUDGET_CHARS", default=10000)
+    max_recent = app_config.HISTORY_MAX_TURNS
+    answer_max = app_config.HISTORY_ANSWER_MAX_CHARS
+    digest_max = app_config.HISTORY_DIGEST_MAX_CHARS
+    tool_budget = app_config.CURRENT_TURN_TOOL_BUDGET_CHARS
 
     human_indices = [
         idx for idx, msg in enumerate(messages) if isinstance(msg, HumanMessage)
@@ -246,18 +280,27 @@ class ContextMiddleware(AgentMiddleware):
         execution_info = getattr(runtime, "execution_info", None)
         thread_id = getattr(execution_info, "thread_id", "") or ""
         context = getattr(runtime, "context", None)
-        user_id = ""
-        agent = ""
-        if isinstance(context, dict):
-            user_id = str(context.get("user_id") or "")
-            agent = str(context.get("agent") or "")
-        elif context is not None:
-            user_id = str(getattr(context, "user_id", "") or "")
-            agent = str(getattr(context, "agent", "") or "")
+        user_id = context_field(context, "user_id")
+        agent = context_field(context, "agent")
         return str(thread_id), user_id, agent or "general"
+
+    def _store_key(self, user_id: str, thread_id: str, agent: str) -> tuple[Any, ...]:
+        return (user_id, thread_id, agent)
+
+    def _store_failing(self, key: tuple[Any, ...]) -> bool:
+        """存储近期失败时短暂跳过，避免每次模型调用都重试故障 DB。"""
+        until = self._failures.get(key)
+        return until is not None and time.time() < until
+
+    def _mark_store_failure(self, key: tuple[Any, ...]) -> None:
+        with self._failure_lock:
+            self._failures[key] = time.time() + _FAILURE_TTL_SECONDS
 
     def _cached_summary(self, user_id: str, thread_id: str, agent: str, older_count: int) -> str | None:
         if not user_id or not thread_id or older_count <= 0 or self.session_store is None:
+            return None
+        key = self._store_key(user_id, thread_id, agent)
+        if self._store_failing(key):
             return None
         try:
             record = self.session_store.get_summary(user_id, thread_id, agent)
@@ -266,9 +309,11 @@ class ContextMiddleware(AgentMiddleware):
             try:
                 record = self.session_store.get_summary(user_id, thread_id)
             except Exception:
+                self._mark_store_failure(key)
                 return None
         except Exception:
             logger.exception("读取滚动摘要失败")
+            self._mark_store_failure(key)
             return None
         if record and int(record.get("covered_count") or 0) == older_count:
             summary = str(record.get("summary") or "").strip()
@@ -276,18 +321,64 @@ class ContextMiddleware(AgentMiddleware):
                 return summary
         return None
 
-    def wrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
-        max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", default=4)
-        thread_id, user_id, agent = self._runtime_ids(request)
-        older_turns = _older_turns(request.messages, max_recent, agent)
+    def _persist_summary(
+        self, user_id: str, thread_id: str, agent: str, older_count: int, summary: str
+    ) -> None:
+        """把规则摘要写入滚动摘要表，形成"生成→落库→命中"的记忆闭环。
+
+        covered_count 记录本摘要覆盖的较早轮次数；下次同样轮次数时直接命中，
+        避免每轮重复生成。失败时进入退避，不影响回答流。
+        """
+        if not user_id or not thread_id or not summary or self.session_store is None:
+            return
+        key = self._store_key(user_id, thread_id, agent)
+        if self._store_failing(key):
+            return
+        try:
+            self.session_store.save_summary(
+                user_id, thread_id, summary, covered_count=older_count, agent=agent
+            )
+        except Exception:
+            logger.exception("写入滚动摘要失败")
+            self._mark_store_failure(key)
+
+    def _summary_enabled(self) -> bool:
         enabled = self.summary_enabled
         if enabled is None:
             enabled = os.getenv("AGENT_SUMMARY_ENABLED", "1").strip().lower() in {
                 "1", "true", "yes", "on"
             }
+        return enabled
+
+    def _resolve_summary(
+        self, user_id: str, thread_id: str, agent: str, older_turns: list[list[Any]]
+    ) -> str | None:
+        """读缓存摘要；未命中则用规则摘要生成并落库，形成记忆闭环。
+
+        规则摘要成本极低（纯字符串处理），不额外调用模型、不增加 token；落库后
+        下一轮相同覆盖数直接命中，避免每轮重复生成。这是滚动摘要的基础实现，
+        未来可替换为 LLM 摘要而不改调用方。
+        """
+        if not older_turns:
+            return None
+        count = len(older_turns)
+        cached = self._cached_summary(user_id, thread_id, agent, count)
+        if cached:
+            return cached
+        entries = _rule_digest(older_turns, app_config.HISTORY_DIGEST_MAX_CHARS)
+        if not entries:
+            return None
+        text = "\n".join(entries)
+        self._persist_summary(user_id, thread_id, agent, count, text)
+        return text
+
+    def wrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
+        max_recent = app_config.HISTORY_MAX_TURNS
+        thread_id, user_id, agent = self._runtime_ids(request)
+        older_turns = _older_turns(request.messages, max_recent, agent)
         llm_summary = (
-            self._cached_summary(user_id, thread_id, agent, len(older_turns))
-            if enabled and older_turns else None
+            self._resolve_summary(user_id, thread_id, agent, older_turns)
+            if self._summary_enabled() else None
         )
         messages, system_message = trim_messages_for_model(
             request.messages, request.system_message, llm_summary=llm_summary, agent=agent
@@ -295,19 +386,15 @@ class ContextMiddleware(AgentMiddleware):
         return handler(request.override(messages=messages, system_message=system_message))
 
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
-        # 异步路径暂与同步一致：摘要写入由独立后台任务/未来迭代补充，
-        # 当前使用规则摘要兜底，避免阻塞回答流（见 idoc/Agent能力分层设计.md 已知限制）。
-        max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", default=4)
+        max_recent = app_config.HISTORY_MAX_TURNS
         thread_id, user_id, agent = self._runtime_ids(request)
         older_turns = _older_turns(request.messages, max_recent, agent)
-        enabled = self.summary_enabled
-        if enabled is None:
-            enabled = os.getenv("AGENT_SUMMARY_ENABLED", "1").strip().lower() in {
-                "1", "true", "yes", "on"
-            }
+        # 摘要生成+落库涉及 DB 写入，放线程执行，不阻塞流式回答。
         llm_summary = (
-            self._cached_summary(user_id, thread_id, agent, len(older_turns))
-            if enabled and older_turns else None
+            await asyncio.to_thread(
+                self._resolve_summary, user_id, thread_id, agent, older_turns
+            )
+            if self._summary_enabled() else None
         )
         messages, system_message = trim_messages_for_model(
             request.messages, request.system_message, llm_summary=llm_summary, agent=agent
@@ -317,4 +404,4 @@ class ContextMiddleware(AgentMiddleware):
         )
 
 
-__all__ = ["ContextMiddleware", "trim_messages_for_model"]
+__all__ = ["ContextMiddleware", "trim_messages_for_model", "context_value", "context_field"]

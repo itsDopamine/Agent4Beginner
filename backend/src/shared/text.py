@@ -116,4 +116,18 @@ def clean_snippet(raw: Any) -> str:
     return _WS_RE.sub(" ", text).strip()
 
 
-__all__ = ["clean_snippet", "content_to_text", "extract_query", "extract_reasoning"]
+def clip_tool_output(text: str, limit: int) -> str:
+    """把工具输出裁剪到指定字符数上限，超限附一行说明。
+
+    工具的正文裁剪是通用能力，统一放这里；工具与模式都从 shared.text 导入，
+    不再跨模块引用私有函数，也不各自硬编码上限。
+    """
+    if limit <= 0 or len(text) <= limit:
+        return text
+    return text[:limit].rstrip() + f"\n…（工具结果过长已截断，原 {len(text)} 字）"
+
+
+__all__ = [
+    "clean_snippet", "content_to_text", "extract_query", "extract_reasoning",
+    "clip_tool_output",
+]
