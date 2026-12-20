@@ -10,7 +10,6 @@
 from __future__ import annotations
 
 import asyncio
-import re
 import time
 import uuid
 from dataclasses import dataclass, field
@@ -46,7 +45,6 @@ from shared.text import content_to_text, extract_query, extract_reasoning
 _LIMIT_NOTICE_PREFIXES = (
     "Model call limit", "Model call limits exceeded", "Tool call limit reached",
 )
-_SOURCE_RE = re.compile(r"^【\d+】来源：(.+)$", re.MULTILINE)
 
 
 def _is_limit_notice(text: str) -> bool:
@@ -123,41 +121,39 @@ def _sources_from_artifact(artifact: Any) -> list[dict[str, Any]]:
 def _summarize_tool_result(
     tool_name: str, content: str, artifact: Any = None
 ) -> dict[str, Any]:
+    """把工具结果规范化为统一的步骤摘要。
+
+    工具通过 artifact 自描述 status/summary/total/shown（见 tools.py、genshin.py），
+    本函数只做通用归一：既不知道有哪些工具，也不解析工具专属文案。这样新增工具
+    无需改基类，旧数据/第三方工具缺字段时用正文兜底，保持鲁棒。
+    """
     text = content.strip()
     if text.startswith("Tool call limit exceeded") or text.startswith("Execution stopped before"):
         return {"status": "error", "summary": "已达单轮工具调用上限", "sources": []}
-    artifact_sources = _sources_from_artifact(artifact)
-    if tool_name == "retrieve_lore":
-        if text.startswith("知识库暂不可用"):
-            return {"status": "error", "summary": "资料库暂不可用", "sources": []}
-        if artifact_sources:
-            return {"status": "done", "summary": f"命中 {len(artifact_sources)} 条资料", "sources": artifact_sources[:8]}
-        if text.startswith("知识库中没有相关内容") or not text:
-            return {"status": "done", "summary": "未命中相关资料", "sources": []}
-        labels = [m.strip() for m in _SOURCE_RE.findall(text) if m.strip()]
-        seen: set[str] = set()
-        sources = []
-        for label in labels:
-            if label in seen:
-                continue
-            seen.add(label)
-            source, _, location = label.partition("（")
-            sources.append({"source": source.strip(), "location": location.rstrip("）").strip()})
-        return {
-            "status": "done",
-            "summary": f"命中 {len(sources)} 条资料" if sources else "已完成检索",
-            "sources": sources[:8],
-        }
-    if tool_name == "web_search":
+
+    artifact_dict = artifact if isinstance(artifact, dict) else {}
+    sources = _sources_from_artifact(artifact)
+    result: dict[str, Any] = {
+        "status": "error" if artifact_dict.get("status") == "error" else "done",
+        "summary": "",
+        "sources": sources[:8],
+    }
+    for key in ("total", "shown"):
+        value = artifact_dict.get(key)
+        if isinstance(value, (int, float)):
+            result[key] = int(value)
+
+    summary = artifact_dict.get("summary")
+    if isinstance(summary, str) and summary.strip():
+        result["summary"] = summary.strip()[:120]
+    else:
+        # 兜底：纯文本正文（兼容旧 checkpoint 与未声明摘要的工具）
         if text.startswith("搜索失败"):
-            return {"status": "error", "summary": f"搜索失败：{text.split('：', 1)[-1][:120]}", "sources": []}
-        match = re.search(r"结果总数\s*(\d+)", text)
-        return {
-            "status": "done",
-            "summary": f"网络搜索返回 {match.group(1)} 条结果" if match else text[:120],
-            "sources": artifact_sources[:5],
-        }
-    return {"status": "done", "summary": text[:120], "sources": artifact_sources}
+            result["status"] = "error"
+            result["summary"] = text[:120]
+        else:
+            result["summary"] = text[:120] or "已完成"
+    return result
 
 
 def _tool_output_text(output: Any) -> str:
@@ -389,11 +385,15 @@ class BaseMode:
                         tool_name, _tool_output_text(output),
                         artifact=getattr(output, "artifact", None),
                     )
-                events.append(("tool_end", {
+                tool_end_payload: dict[str, Any] = {
                     "id": call_id, "name": tool_name, "status": result["status"],
                     "duration_ms": duration_ms, "summary": result["summary"],
                     "sources": result["sources"],
-                }))
+                }
+                for key in ("total", "shown"):
+                    if key in result:
+                        tool_end_payload[key] = result[key]
+                events.append(("tool_end", tool_end_payload))
         return events
 
     def translate(self, mode: str, data: Any) -> list[tuple[str, Any]]:

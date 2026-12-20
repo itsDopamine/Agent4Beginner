@@ -75,11 +75,18 @@ class TranslateChunkTests(unittest.TestCase):
 
         class _Output:
             name = "web_search"
-            content = "结果总数 2 条"
-            artifact = {"sources": [
-                {"source": "新闻", "url": "https://example.com/a"},
-                {"source": "天气", "url": "https://example.com/b"},
-            ]}
+            content = "搜索结果正文"
+            # 工具自描述摘要与计数，基类通用透传
+            artifact = {
+                "status": "done",
+                "summary": "网络搜索返回 5 条结果",
+                "total": 5,
+                "shown": 2,
+                "sources": [
+                    {"source": "新闻", "url": "https://example.com/a"},
+                    {"source": "天气", "url": "https://example.com/b"},
+                ],
+            }
 
         end = self.mode.translate_chunk(
             "tools", {"event": "tool-finished", "tool_call_id": "t1", "output": _Output()}, state
@@ -88,7 +95,25 @@ class TranslateChunkTests(unittest.TestCase):
         payload = end[0][1]
         self.assertEqual(payload["status"], "done")
         self.assertEqual(len(payload["sources"]), 2)
-        self.assertIn("返回 2 条结果", payload["summary"])
+        self.assertEqual(payload["total"], 5)
+        self.assertEqual(payload["shown"], 2)
+        self.assertIn("返回 5 条结果", payload["summary"])
+
+    def test_unknown_tool_falls_back_to_plain_text(self):
+        # 未知/旧工具没有自描述摘要时，用正文兜底，基类不写死任何工具名
+        state = StreamState()
+
+        class _Output:
+            name = "custom_tool"
+            content = "自定义工具完成"
+            artifact = None
+
+        end = self.mode.translate_chunk(
+            "tools", {"event": "tool-finished", "tool_call_id": "t2", "output": _Output()}, state
+        )
+        payload = end[0][1]
+        self.assertEqual(payload["status"], "done")
+        self.assertEqual(payload["summary"], "自定义工具完成")
 
     def test_no_reasoning_emits_no_thinking_event(self):
         state = StreamState()

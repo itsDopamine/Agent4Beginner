@@ -15,9 +15,12 @@ from typing import Any, Iterable
 import httpx
 from langchain_core.tools import BaseTool, tool
 
-from shared.text import content_to_text
+from shared.text import clean_snippet, content_to_text
 
 DEFAULT_SEARCH_URL = "https://uapis.cn/api/v1/search/aggregate"
+
+# 从非结构化文本里兜底提取 URL 时排除常见中英文标点，避免把标点带进链接。
+_URL_FALLBACK_RE = re.compile(r"https?://[^\s<>\"'，。；、）】]+")
 
 
 def _clip_tool_output(text: str, limit: int) -> str:
@@ -33,7 +36,7 @@ def normalize_web_sources(results: Any, limit: int = 5) -> list[dict[str, Any]]:
         try:
             items = json.loads(items)
         except Exception:
-            urls = re.findall(r"https?://[^\s)\]\"'，。]+", items)
+            urls = _URL_FALLBACK_RE.findall(items)
             items = [{"url": url} for url in urls]
     if isinstance(items, dict):
         if isinstance(items.get("results"), list):
@@ -49,23 +52,22 @@ def normalize_web_sources(results: Any, limit: int = 5) -> list[dict[str, Any]]:
             break
         if isinstance(item, dict):
             url = str(item.get("url") or item.get("link") or item.get("href") or "").strip()
-            title = str(item.get("title") or item.get("name") or url or "网页结果").strip()
-            snippet = str(
+            title = clean_snippet(item.get("title") or item.get("name") or url or "网页结果")
+            snippet = clean_snippet(
                 item.get("snippet")
                 or item.get("summary")
                 or item.get("content")
                 or item.get("description")
                 or ""
-            ).strip()
-            snippet = " ".join(snippet.split())[:160]
+            )[:160]
         elif isinstance(item, str):
             text = item.strip()
             if not text:
                 continue
-            match = re.search(r"https?://\S+", text)
+            match = _URL_FALLBACK_RE.search(text)
             url = match.group(0) if match else ""
-            title = text[:80]
-            snippet = text[:160]
+            title = clean_snippet(text)[:80]
+            snippet = clean_snippet(text)[:160]
         else:
             continue
         key = url or title
@@ -103,17 +105,32 @@ async def web_search(query: str) -> tuple[str, dict[str, Any]]:
             resp.raise_for_status()
             data = resp.json()
     except Exception as exc:
-        return f"搜索失败：{exc}", {"sources": []}
+        return f"搜索失败：{exc}", {"sources": [], "status": "error", "summary": f"搜索失败：{exc}"[:120]}
     if "error" in data:
-        return f"搜索失败：{data['error']}", {"sources": []}
+        return f"搜索失败：{data['error']}", {
+            "sources": [], "status": "error", "summary": f"搜索失败：{data['error']}"[:120]
+        }
+    sources = normalize_web_sources(data.get("results"))
+    try:
+        total = int(data.get("total_results") or 0)
+    except (TypeError, ValueError):
+        total = 0
     text = (
         f"搜索 {data.get('query', query)}："
-        f"结果总数 {data.get('total_results', '')}"
+        f"结果总数 {total}"
         f"结果: {data.get('results', '')}"
     )
+    # 工具自描述摘要与计数：基类透传即可，不再用正则去反解上面的正文文案。
+    summary = f"网络搜索返回 {total} 条结果" if total else "网络搜索已完成"
     return (
         _clip_tool_output(text, max_chars),
-        {"sources": normalize_web_sources(data.get("results"))},
+        {
+            "sources": sources,
+            "status": "done",
+            "summary": summary,
+            "total": total,
+            "shown": len(sources),
+        },
     )
 
 
