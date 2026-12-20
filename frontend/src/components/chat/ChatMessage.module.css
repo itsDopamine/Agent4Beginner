@@ -283,6 +283,34 @@
   color: var(--accent-strong);
 }
 
+/* 正文引用徽标：与外链明显区分，点击跳到回答下方的对应来源卡片。 */
+.markdown-body a.citation-ref {
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  min-width: 17px;
+  height: 17px;
+  padding: 0 4px;
+  margin: 0 1px;
+  border: 1px solid color-mix(in oklch, var(--accent) 32%, var(--line));
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 10.5px;
+  font-weight: 700;
+  line-height: 1;
+  text-decoration: none;
+  vertical-align: 1px;
+  font-variant-numeric: tabular-nums;
+}
+
+.markdown-body a.citation-ref:hover,
+.markdown-body a.citation-ref:focus-visible {
+  border-color: var(--accent);
+  background: color-mix(in oklch, var(--accent) 18%, var(--surface));
+  color: var(--accent-strong);
+}
+
 .markdown-body blockquote {
   margin: 1em 0;
   padding: 2px 0 2px 14px;

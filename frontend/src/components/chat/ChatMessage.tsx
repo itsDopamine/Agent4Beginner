@@ -14,7 +14,7 @@ import {AgentGlyph} from "@/components/chat/AgentPicker";
 import {ProcessPanel} from "@/components/chat/ProcessPanel";
 import {SourceList} from "@/components/chat/SourceList";
 import {formatMessageTime, formatTokenCount} from "@/utils/format";
-import {collectCitedSources} from "@/utils/citations";
+import {collectCitedSources, remarkCitations} from "@/utils/citations";
 import type {AgentKey, Message} from "@/types/chat";
 import styles from "./ChatMessage.module.css";
 import {cx} from "@/utils/classes";
@@ -136,17 +136,31 @@ export function ChatMessage({
                     ) : (
                         <div className={cx(styles, "markdown-body")}>
                             <ReactMarkdown
-                                remarkPlugins={[remarkGfm]}
+                                remarkPlugins={[remarkGfm, remarkCitations]}
                                 components={{
-                                    a: ({href, children}) => (
-                                        <a
-                                            href={href}
-                                            target="_blank"
-                                            rel="noopener noreferrer"
-                                        >
-                                            {children}
-                                        </a>
-                                    ),
+                                    a: ({href, children}) => {
+                                        // 引用徽标是指向来源卡片的锚点，不按外链处理。
+                                        if (href?.startsWith("#source-")) {
+                                            return (
+                                                <a
+                                                    href={href}
+                                                    className={cx(styles, "citation-ref")}
+                                                    title="跳转到参考来源"
+                                                >
+                                                    {children}
+                                                </a>
+                                            );
+                                        }
+                                        return (
+                                            <a
+                                                href={href}
+                                                target="_blank"
+                                                rel="noopener noreferrer"
+                                            >
+                                                {children}
+                                            </a>
+                                        );
+                                    },
                                 }}
                             >
                                 {String(message.content || "")}

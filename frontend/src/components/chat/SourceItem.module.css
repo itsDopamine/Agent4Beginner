@@ -20,6 +20,8 @@
   border-radius: 10px;
   background: var(--surface);
   box-shadow: var(--shadow-sm);
+  /* 正文引用徽标点击跳转时，避免被固定头部盖住。 */
+  scroll-margin-top: 96px;
 }
 
 .source-item__index {
