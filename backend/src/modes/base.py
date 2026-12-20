@@ -25,7 +25,12 @@ from shared.capabilities.middleware import (
     merge_middleware,
     optional_limit_middleware,
 )
-from shared.capabilities.models import ModelFactory, reasoning_model_factory, simple_model_factory
+from shared.capabilities.models import (
+    ModelFactory,
+    map_request_params,
+    reasoning_model_factory,
+    simple_model_factory,
+)
 from shared.capabilities.prompts import build_system_prompt
 from shared.capabilities.tools import merge_tools, web_search
 from shared.common_logger import logger
@@ -289,9 +294,19 @@ class BaseMode:
     def build_config(self, thread_id: str, user_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": thread_id}}
 
-    def build_context(self, user_id: str, agent: str | None = None) -> Any:
-        """构造传给 astream 的 context；有 context_schema 时按其字段构造 dict。"""
-        return {"user_id": user_id, "agent": agent or self.config.key}
+    def build_context(
+        self, user_id: str, agent: str | None = None, enable_thinking: bool | None = None
+    ) -> Any:
+        """构造传给 astream 的 context；有 context_schema 时按其字段构造 dict。
+
+        请求级参数经 map_request_params() 映射为当前网关的扩展字段，
+        ExtraBodyMiddleware 只做透传注入。新增开关时改映射函数即可。
+        """
+        return {
+            "user_id": user_id,
+            "agent": agent or self.config.key,
+            "extra_body": map_request_params(enable_thinking=enable_thinking),
+        }
 
     async def invoke(
         self,
@@ -408,7 +423,7 @@ class BaseMode:
                 prompt, request.image_url, agent=self.config.key
             )
             thread_config = self.build_config(request.thread_id, user_id)
-            context = self.build_context(user_id)
+            context = self.build_context(user_id, enable_thinking=request.enable_thinking)
             async for mode, data in self.invoke(agent, messages, thread_config, context):
                 for event, payload in self.translate_chunk(mode, data, state):
                     yield (event, payload)

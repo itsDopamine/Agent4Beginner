@@ -10,7 +10,13 @@ from __future__ import annotations
 import os
 from typing import Any, Iterable
 
-from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+from langchain.agents.middleware import (
+    AgentMiddleware,
+    ModelCallLimitMiddleware,
+    ModelRequest,
+    ModelResponse,
+    ToolCallLimitMiddleware,
+)
 
 from shared.session_store import MessageTimeMiddleware
 
@@ -35,9 +41,50 @@ def merge_middleware(*groups: Iterable[Any]) -> list[Any]:
     return list(merged.values())
 
 
+class ExtraBodyMiddleware(AgentMiddleware):
+    """把 runtime.context 里的 extra_body 逐请求注入模型参数。
+
+    中间件事先不知道有哪些开关：编排层把请求级参数经 build_extra_body() 组装成
+    context["extra_body"] 字典，本中间件只负责把它合并进 model_settings.extra_body。
+    新增任何网关扩展参数（深度思考、thinking_budget 等）都无需改这里。
+
+    LangChain 每次模型调用前用 model_settings 重新 bind 模型，因此同一 agent
+    可逐请求切换参数，无需按开关重建或缓存多份模型。
+    """
+
+    @staticmethod
+    def _context_extra_body(request: ModelRequest) -> dict[str, Any]:
+        runtime = getattr(request, "runtime", None)
+        context = getattr(runtime, "context", None)
+        if isinstance(context, dict):
+            value = context.get("extra_body")
+        elif context is not None:
+            value = getattr(context, "extra_body", None)
+        else:
+            value = None
+        return dict(value) if isinstance(value, dict) else {}
+
+    @classmethod
+    def _settings(cls, request: ModelRequest) -> dict[str, Any]:
+        injected = cls._context_extra_body(request)
+        settings = dict(request.model_settings or {})
+        if not injected:
+            return settings
+        body = dict(settings.get("extra_body") or {})
+        body.update(injected)
+        settings["extra_body"] = body
+        return settings
+
+    def wrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
+        return handler(request.override(model_settings=self._settings(request)))
+
+    async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
+        return await handler(request.override(model_settings=self._settings(request)))
+
+
 def base_middleware() -> list[Any]:
-    """基础中间件：所有模式默认启用（消息时间戳）。"""
-    return [MessageTimeMiddleware()]
+    """基础中间件：所有模式默认启用（消息时间戳 + 请求级 extra_body 注入）。"""
+    return [MessageTimeMiddleware(), ExtraBodyMiddleware()]
 
 
 def optional_limit_middleware() -> list[Any]:
@@ -60,4 +107,9 @@ def optional_limit_middleware() -> list[Any]:
     return result
 
 
-__all__ = ["base_middleware", "merge_middleware", "optional_limit_middleware"]
+__all__ = [
+    "ExtraBodyMiddleware",
+    "base_middleware",
+    "merge_middleware",
+    "optional_limit_middleware",
+]

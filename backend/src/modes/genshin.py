@@ -9,7 +9,7 @@ from __future__ import annotations
 
 import asyncio
 import time
-from dataclasses import dataclass, replace
+from dataclasses import dataclass, field, replace
 from typing import Any, AsyncIterator
 
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
@@ -33,7 +33,7 @@ from modes.base import (
     ModeConfig,
     StreamState,
 )
-from shared.capabilities.models import reasoning_model_factory
+from shared.capabilities.models import map_request_params, reasoning_model_factory
 from shared.capabilities.tools import _clip_tool_output
 from shared.schemas import ChatRequest
 from shared.text import content_to_text
@@ -56,6 +56,7 @@ async def retrieve_lore(query: str) -> tuple[str, dict[str, Any]]:
 class ChatContext:
     user_id: str = ""
     agent: str = "genshin"
+    extra_body: dict[str, Any] = field(default_factory=dict)
 
 
 GENSHIN_DOMAIN_PROMPT = """你是一名提瓦特世界观考据助手，熟悉《原神》的历史、人物与剧情，尤其精通至冬与愚人众。
@@ -108,8 +109,14 @@ GENSHIN_CONFIG: ModeConfig = replace(
 class GenshinMode(BaseMode):
     """考据模式：覆写 stream 实现完整结构化事件，复用基类 agent/消息/迭代辅助。"""
 
-    def build_context(self, user_id: str, agent: str | None = None) -> Any:
-        return ChatContext(user_id=user_id, agent="genshin")
+    def build_context(
+        self, user_id: str, agent: str | None = None, enable_thinking: bool | None = None
+    ) -> Any:
+        return ChatContext(
+            user_id=user_id,
+            agent="genshin",
+            extra_body=map_request_params(enable_thinking=enable_thinking),
+        )
 
     async def stream(self, request: ChatRequest, user_id: str) -> AsyncIterator[tuple[str, Any]]:
         """考据专属编排（regen 重置、取消清理、超时），事件翻译复用基类 translate_chunk。"""
@@ -128,7 +135,8 @@ class GenshinMode(BaseMode):
                     yield ("error", {"message": "消息不能为空"})
                     return
                 messages = self.build_messages(prompt, None, agent="genshin")
-            async for mode, data in self.invoke(agent, messages, thread_config, self.build_context(user_id)):
+            context = self.build_context(user_id, enable_thinking=request.enable_thinking)
+            async for mode, data in self.invoke(agent, messages, thread_config, context):
                 for event, payload in self.translate_chunk(mode, data, state):
                     yield (event, payload)
             answer_text = "".join(state.answer_parts).strip()

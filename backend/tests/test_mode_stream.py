@@ -4,9 +4,12 @@ from __future__ import annotations
 
 import unittest
 
+from langchain.agents.middleware import ModelRequest
 from langchain_core.messages import AIMessageChunk
 
 from modes.base import BaseMode, ModeConfig, StreamState
+from shared.capabilities.middleware import ExtraBodyMiddleware
+from shared.capabilities.models import build_extra_body, map_request_params
 
 
 class _RuntimeStub:
@@ -93,6 +96,60 @@ class TranslateChunkTests(unittest.TestCase):
             "messages", (_ai_chunk("正文", msg_id="c1"), {}), state
         )
         self.assertNotIn("thinking", [name for name, _ in events])
+
+
+class ExtraBodyTests(unittest.TestCase):
+    def test_none_values_are_omitted(self):
+        self.assertEqual(build_extra_body(enable_thinking=None), {})
+
+    def test_multiple_extensions_are_supported(self):
+        # 新增扩展参数无需改 build_extra_body 或中间件
+        self.assertEqual(
+            build_extra_body(enable_thinking=True, thinking_budget=1024),
+            {"enable_thinking": True, "thinking_budget": 1024},
+        )
+
+    def test_request_params_map_to_current_gateway(self):
+        # 供应商适配集中在 map_request_params，换网关只改这一处
+        self.assertEqual(
+            map_request_params(enable_thinking=True), {"enable_thinking": True}
+        )
+        self.assertEqual(map_request_params(enable_thinking=None), {})
+
+    def _request(self, context: dict) -> ModelRequest:
+        return ModelRequest(
+            model=object(),
+            messages=[],
+            tools=[],
+            system_message=None,
+            runtime=type("R", (), {"context": context})(),
+        )
+
+    def test_middleware_injects_context_extra_body(self):
+        mw = ExtraBodyMiddleware()
+        request = self._request(
+            {"user_id": "u", "extra_body": {"enable_thinking": False}}
+        )
+        settings = mw._settings(request)
+        self.assertEqual(settings["extra_body"], {"enable_thinking": False})
+
+    def test_middleware_keeps_model_default_when_no_extra_body(self):
+        mw = ExtraBodyMiddleware()
+        request = self._request({"user_id": "u", "extra_body": {}})
+        self.assertNotIn("extra_body", mw._settings(request))
+
+    def test_middleware_preserves_existing_model_settings(self):
+        mw = ExtraBodyMiddleware()
+        request = self._request({"extra_body": {"enable_thinking": True}})
+        request = request.override(
+            model_settings={"temperature": 0.3, "extra_body": {"top_k": 5}}
+        )
+        settings = mw._settings(request)
+        self.assertEqual(settings["temperature"], 0.3)
+        # 上下文注入的字段覆盖预设字段，其余预设字段保留
+        self.assertEqual(
+            settings["extra_body"], {"top_k": 5, "enable_thinking": True}
+        )
 
 
 if __name__ == "__main__":
