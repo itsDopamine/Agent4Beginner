@@ -8,14 +8,18 @@ import {
     Brain,
     ChevronDown,
     CircleAlert,
+    CircleMinus,
     Database,
     Globe,
     Loader2,
     Search,
     Sparkles,
 } from "lucide-react";
+import {SourceList} from "@/components/chat/SourceList";
 import {formatDuration} from "@/utils/format";
 import type {Message, ProcessStep} from "@/types/chat";
+import styles from "./ProcessPanel.module.css";
+import {cx} from "@/utils/classes";
 
 const TOOL_LABELS: Record<string, string> = {
     retrieve_lore: "检索资料库",
@@ -23,8 +27,9 @@ const TOOL_LABELS: Record<string, string> = {
 };
 
 function StepIcon({step}: {step: ProcessStep}) {
-    if (step.status === "running") return <Loader2 size={13} className="animate-spin"/>;
+    if (step.status === "running") return <Loader2 size={13} className={cx(styles, "animate-spin")}/>;
     if (step.status === "error") return <CircleAlert size={13}/>;
+    if (step.status === "cancelled") return <CircleMinus size={13}/>;
     if (step.name === "retrieve_lore") return <Database size={13}/>;
     if (step.name === "web_search") return <Globe size={13}/>;
     return <Search size={13}/>;
@@ -49,76 +54,65 @@ export function ProcessPanel({message}: ProcessPanelProps) {
     if (hasThinking) summaryParts.push("含思考");
 
     return (
-        <div className="process">
+        <div className={cx(styles, "process")}>
             <button
                 type="button"
-                className="process__toggle"
+                className={cx(styles, "process__toggle")}
                 onClick={() => setOpen((prev) => !prev)}
                 aria-expanded={open}
             >
                 {running ? (
-                    <Loader2 size={14} className="animate-spin"/>
+                    <Loader2 size={14} className={cx(styles, "animate-spin")}/>
                 ) : (
                     <Sparkles size={14}/>
                 )}
-                <span className="process__title">{running ? "正在考据…" : "考据过程"}</span>
-                <span className="process__meta">{summaryParts.join(" · ")}</span>
-                <ChevronDown size={14} className={`process__chevron ${open ? "is-open" : ""}`}/>
+                <span className={cx(styles, "process__title")}>{running ? "正在考据…" : "考据过程"}</span>
+                <span className={cx(styles, "process__meta")}>{summaryParts.join(" · ")}</span>
+                <ChevronDown
+                    size={14}
+                    className={cx(styles, "process__chevron", open && "is-open")}
+                />
             </button>
             {open && (
-                <div className="process__body">
+                <div className={cx(styles, "process__body")}>
                     {hasSteps && (
-                        <ol className="process__steps">
+                        <ol className={cx(styles, "process__steps")}>
                             {steps.map((step, index) => (
                                 <li
                                     key={step.id || `${step.name}-${index}`}
-                                    className={`process-step is-${step.status}`}
+                                    className={cx(styles, "process-step", `is-${step.status}`)}
                                 >
-                                    <span className="process-step__icon" aria-hidden="true">
+                                    <span className={cx(styles, "process-step__icon")} aria-hidden="true">
                                         <StepIcon step={step}/>
                                     </span>
-                                    <div className="process-step__main">
-                                        <div className="process-step__head">
-                                            <span className="process-step__name">
+                                    <div className={cx(styles, "process-step__main")}>
+                                        <div className={cx(styles, "process-step__head")}>
+                                            <span className={cx(styles, "process-step__name")}>
                                                 {TOOL_LABELS[step.name] ?? step.name}
                                             </span>
                                             {step.query && (
-                                                <span className="process-step__query">
+                                                <span className={cx(styles, "process-step__query")}>
                                                     「{step.query}」
                                                 </span>
                                             )}
                                             {step.status === "running" ? (
-                                                <span className="process-step__duration">进行中</span>
+                                                <span className={cx(styles, "process-step__duration")}>进行中</span>
+                                            ) : step.status === "cancelled" ? (
+                                                <span className={cx(styles, "process-step__duration")}>已取消</span>
                                             ) : (
                                                 typeof step.durationMs === "number" &&
                                                 step.durationMs > 0 && (
-                                                    <span className="process-step__duration">
+                                                    <span className={cx(styles, "process-step__duration")}>
                                                         {formatDuration(step.durationMs)}
                                                     </span>
                                                 )
                                             )}
                                         </div>
                                         {step.summary && (
-                                            <p className="process-step__summary">{step.summary}</p>
+                                            <p className={cx(styles, "process-step__summary")}>{step.summary}</p>
                                         )}
                                         {step.sources && step.sources.length > 0 && (
-                                            <ul className="source-list">
-                                                {step.sources.map((source, sourceIndex) => (
-                                                    <li
-                                                        key={`${source.source}-${source.location ?? ""}-${sourceIndex}`}
-                                                        className="source-item"
-                                                    >
-                                                        <span className="source-item__name">
-                                                            {source.source}
-                                                        </span>
-                                                        {source.location && (
-                                                            <span className="source-item__location">
-                                                                {source.location}
-                                                            </span>
-                                                        )}
-                                                    </li>
-                                                ))}
-                                            </ul>
+                                            <SourceList sources={step.sources}/>
                                         )}
                                     </div>
                                 </li>
@@ -126,12 +120,12 @@ export function ProcessPanel({message}: ProcessPanelProps) {
                         </ol>
                     )}
                     {hasThinking && (
-                        <div className="thinking">
-                            <div className="thinking__title">
+                        <div className={cx(styles, "thinking")}>
+                            <div className={cx(styles, "thinking__title")}>
                                 <Brain size={13}/>
                                 <span>思考过程</span>
                             </div>
-                            <p className="thinking__text">{thinking}</p>
+                            <p className={cx(styles, "thinking__text")}>{thinking}</p>
                         </div>
                     )}
                 </div>

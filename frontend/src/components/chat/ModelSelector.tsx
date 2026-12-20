@@ -8,6 +8,8 @@ import {Check, ChevronDown, RefreshCw} from "lucide-react";
 import {getModels} from "@/services/models";
 import {formatQuota, quotaWidth} from "@/utils/format";
 import type {AgentKey, ModelOption} from "@/types/chat";
+import styles from "./ModelSelector.module.css";
+import {cx} from "@/utils/classes";
 
 interface ModelSelectorProps {
     value: string;
@@ -31,11 +33,11 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
         toastTimer.current = setTimeout(() => setToast(""), 3200);
     };
 
-    const loadModels = useCallback(async () => {
+    const loadModels = useCallback(async (refresh = false) => {
         setLoading(true);
         setError("");
         try {
-            const data = await getModels(agent);
+            const data = await getModels(agent, refresh);
             setModels(data);
             if (!value && data.length > 0) {
                 onChange(data[0].model);
@@ -77,41 +79,41 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
         if (disabled) return;
         const next = !open;
         setOpen(next);
-        if (next) void loadModels();
+        if (next) void loadModels(false);
     };
 
     return (
-        <div className="model-selector" ref={wrapperRef}>
+        <div className={cx(styles, "model-selector")} ref={wrapperRef}>
             <button
                 type="button"
-                className="model-trigger"
+                className={cx(styles, "model-trigger")}
                 onClick={toggle}
                 disabled={disabled}
                 aria-expanded={open}
                 aria-haspopup="listbox"
                 title="选择对话模型"
             >
-                <span className="model-trigger__dot" aria-hidden="true"/>
-                <span className="model-trigger__name">
+                <span className={cx(styles, "model-trigger__dot")} aria-hidden="true"/>
+                <span className={cx(styles, "model-trigger__name")}>
                     {value || (loading ? "加载中…" : "选择模型")}
                 </span>
-                <span className="model-trigger__quota">
+                <span className={cx(styles, "model-trigger__quota")}>
                     {current ? formatQuota(current.remaining_percent) : ""}
                 </span>
                 <ChevronDown
                     size={13}
-                    className={`model-trigger__chevron ${open ? "is-open" : ""}`}
+                    className={cx(styles, "model-trigger__chevron", open && "is-open")}
                 />
             </button>
 
             {open && (
-                <div className="model-menu" role="listbox">
-                    <div className="model-menu__head">
+                <div className={cx(styles, "model-menu")} role="listbox">
+                    <div className={cx(styles, "model-menu__head")}>
                         <span>可用模型</span>
                         <button
                             type="button"
-                            className="model-menu__refresh"
-                            onClick={() => void loadModels()}
+                            className={cx(styles, "model-menu__refresh")}
+                            onClick={() => void loadModels(true)}
                             disabled={loading}
                             aria-label="刷新模型额度"
                         >
@@ -119,9 +121,9 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
                         </button>
                     </div>
 
-                    {error && <p className="model-menu__error">{error}</p>}
+                    {error && <p className={cx(styles, "model-menu__error")}>{error}</p>}
                     {models.length === 0 && !loading && !error && (
-                        <p className="model-menu__empty">暂无可用模型</p>
+                        <p className={cx(styles, "model-menu__empty")}>暂无可用模型</p>
                     )}
 
                     {models.map((model) => {
@@ -132,7 +134,7 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
                                 type="button"
                                 role="option"
                                 aria-selected={selected}
-                                className={`model-option ${selected ? "is-selected" : ""}`}
+                                className={cx(styles, "model-option", selected && "is-selected")}
                                 onClick={() => {
                                     if (model.remaining <= 0 || model.remaining_percent === null) {
                                         showToast("该模型暂无可用额度，调用可能失败");
@@ -141,22 +143,24 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
                                     setOpen(false);
                                 }}
                             >
-                                <span className="model-option__top">
-                                    <span className="model-option__name">{model.model}</span>
+                                <span className={cx(styles, "model-option__top")}>
+                                    <span className={cx(styles, "model-option__name")}>{model.model}</span>
                                     {selected && <Check size={14}/>}
                                 </span>
-                                <span className="model-option__meta">
+                                <span className={cx(styles, "model-option__meta")}>
                                     <span
-                                        className={`model-type ${
-                                            model.type === "Multimodal" ? "is-multimodal" : ""
-                                        }`}
+                                        className={cx(
+                                            styles,
+                                            "model-type",
+                                            model.type === "Multimodal" && "is-multimodal"
+                                        )}
                                     >
                                         {model.type === "Multimodal" ? "多模态" : "文本"}
                                     </span>
-                                    <span className="model-bar" aria-hidden="true">
+                                    <span className={cx(styles, "model-bar")} aria-hidden="true">
                                         <span style={{width: `${quotaWidth(model.remaining_percent)}%`}}/>
                                     </span>
-                                    <span className="model-percent">
+                                    <span className={cx(styles, "model-percent")}>
                                         {formatQuota(model.remaining_percent)}
                                     </span>
                                 </span>
@@ -167,7 +171,7 @@ export function ModelSelector({value, onChange, disabled, agent = "chef"}: Model
             )}
 
             {toast && (
-                <div className="model-toast" role="status">
+                <div className={cx(styles, "model-toast")} role="status">
                     {toast}
                 </div>
             )}

@@ -1,0 +1,21 @@
+/* SourceList 组件样式（CSS Module，仅作用于本组件） */
+
+.source-list {
+  list-style: none;
+  margin: 7px 0 0;
+  padding: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: 5px;
+  max-height: 220px;
+  overflow-y: auto;
+  scrollbar-width: thin;
+}
+
+.source-list--popover {
+  margin: 0;
+  max-height: 200px;
+  overflow-y: auto;
+  padding-right: 2px;
+  scrollbar-width: thin;
+}

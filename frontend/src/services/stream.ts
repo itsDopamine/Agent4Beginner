@@ -21,6 +21,8 @@ export interface RunAgentStreamParams {
     imageUrl?: string;
     threadId: string;
     model: string;
+    regenerate?: boolean;
+    signal?: AbortSignal;
     handlers: AgentStreamHandlers;
 }
 
@@ -30,6 +32,8 @@ export async function runAgentStream({
     imageUrl,
     threadId,
     model,
+    regenerate = false,
+    signal,
     handlers,
 }: RunAgentStreamParams): Promise<void> {
     if (agent === "genshin") {
@@ -44,10 +48,7 @@ export async function runAgentStream({
                 onDone: () => handlers.onFinish(),
                 onError: (error) => handlers.onFinish(error),
             },
-            imageUrl,
-            threadId,
-            model,
-            agent
+            {threadId, model, agent, regenerate, signal}
         );
         return;
     }
@@ -60,6 +61,7 @@ export async function runAgentStream({
         () => handlers.onFinish(),
         threadId,
         model,
-        agent
+        agent,
+        signal
     );
 }

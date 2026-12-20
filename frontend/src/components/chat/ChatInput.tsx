@@ -1,38 +1,48 @@
 "use client";
 
 /**
- * 聊天输入组件：多行输入、图片选择与模型选择。
+ * 聊天输入组件：多行输入、图片选择（仅私厨）与模型选择。
+ * 生成中发送按钮切换为停止按钮，输入框保持可用。
  */
 import {useEffect, useRef, useState} from "react";
 import type {KeyboardEvent} from "react";
 import Image from "next/image";
-import {ArrowUp, Image as ImageIcon, X} from "lucide-react";
+import {ArrowUp, Image as ImageIcon, Square, X} from "lucide-react";
 import {ModelSelector} from "@/components/chat/ModelSelector";
+import styles from "./ChatInput.module.css";
+import {cx} from "@/utils/classes";
 
 interface ChatInputProps {
     onSend: (text: string, file?: File) => void;
+    onStop?: () => void;
+    processing?: boolean;
     disabled?: boolean;
     selectedModel: string;
     onModelChange: (model: string) => void;
     agent?: "chef" | "genshin";
     placeholder?: string;
     uploadLabel?: string;
+    allowUpload?: boolean;
 }
 
 export function ChatInput({
     onSend,
+    onStop,
+    processing = false,
     disabled,
     selectedModel,
     onModelChange,
     agent = "chef",
     placeholder = "说说食材，或拍照…",
-    uploadLabel = "上传食材图片",
+    uploadLabel,
+    allowUpload = false,
 }: ChatInputProps) {
     const [text, setText] = useState("");
     const [file, setFile] = useState<File | undefined>();
     const [previewUrl, setPreviewUrl] = useState<string>();
     const fileInputRef = useRef<HTMLInputElement>(null);
     const textareaRef = useRef<HTMLTextAreaElement>(null);
+    const canUpload = allowUpload && Boolean(uploadLabel);
 
     useEffect(() => {
         return () => {
@@ -57,8 +67,10 @@ export function ChatInput({
     };
 
     const handleSend = () => {
-        if (disabled || (!text.trim() && !file)) return;
-        onSend(text.trim(), file);
+        if (disabled || processing) return;
+        const activeFile = canUpload ? file : undefined;
+        if (!text.trim() && !activeFile) return;
+        onSend(text.trim(), activeFile);
         setText("");
         resetFile();
     };
@@ -79,20 +91,20 @@ export function ChatInput({
     };
 
     return (
-        <div className="composer">
-            {file && previewUrl && (
-                <div className="composer__preview">
-                    <div className="composer__thumb">
+        <div className={cx(styles, "composer")}>
+            {canUpload && file && previewUrl && (
+                <div className={cx(styles, "composer__preview")}>
+                    <div className={cx(styles, "composer__thumb")}>
                         <Image
                             src={previewUrl}
-                            alt={`待上传的图片（${uploadLabel}）`}
+                            alt={`待上传的图片（${uploadLabel ?? "图片"}）`}
                             width={68}
                             height={68}
                         />
                         <button
                             type="button"
                             onClick={resetFile}
-                            className="composer__remove"
+                            className={cx(styles, "composer__remove")}
                             aria-label="移除图片"
                         >
                             <X size={12}/>
@@ -101,38 +113,42 @@ export function ChatInput({
                 </div>
             )}
 
-            <div className="composer__box">
+            <div className={cx(styles, "composer__box")}>
                 <textarea
                     ref={textareaRef}
                     value={text}
                     onChange={(event) => setText(event.target.value)}
                     onKeyDown={handleKeyDown}
                     placeholder={placeholder}
-                    className="composer__input"
+                    className={cx(styles, "composer__input")}
                     rows={1}
                     disabled={disabled}
                     aria-label={placeholder}
                 />
-                <div className="composer__toolbar">
-                    <div className="composer__tools">
-                        <button
-                            type="button"
-                            onClick={() => fileInputRef.current?.click()}
-                            className="tool-button"
-                            aria-label={uploadLabel}
-                            title={uploadLabel}
-                            disabled={disabled}
-                        >
-                            <ImageIcon size={18} strokeWidth={1.8}/>
-                        </button>
-                        <input
-                            type="file"
-                            ref={fileInputRef}
-                            onChange={handleFileChange}
-                            accept="image/*"
-                            className="hidden"
-                            disabled={disabled}
-                        />
+                <div className={cx(styles, "composer__toolbar")}>
+                    <div className={cx(styles, "composer__tools")}>
+                        {canUpload && (
+                            <>
+                                <button
+                                    type="button"
+                                    onClick={() => fileInputRef.current?.click()}
+                                    className={cx(styles, "tool-button")}
+                                    aria-label={uploadLabel}
+                                    title={uploadLabel}
+                                    disabled={disabled}
+                                >
+                                    <ImageIcon size={18} strokeWidth={1.8}/>
+                                </button>
+                                <input
+                                    type="file"
+                                    ref={fileInputRef}
+                                    onChange={handleFileChange}
+                                    accept="image/*"
+                                    className={cx(styles, "hidden")}
+                                    disabled={disabled}
+                                />
+                            </>
+                        )}
                         <ModelSelector
                             key={agent}
                             value={selectedModel}
@@ -141,17 +157,31 @@ export function ChatInput({
                             agent={agent}
                         />
                     </div>
-                    <div className="composer__actions">
-                        <span className="composer__hint">Enter 发送 · Shift + Enter 换行</span>
-                        <button
-                            type="button"
-                            onClick={handleSend}
-                            disabled={disabled || (!text.trim() && !file)}
-                            className="send-button"
-                            aria-label="发送"
-                        >
-                            <ArrowUp size={18} strokeWidth={2}/>
-                        </button>
+                    <div className={cx(styles, "composer__actions")}>
+                        <span className={cx(styles, "composer__hint")}>
+                            {processing ? "生成中，可随时停止" : "Enter 发送 · Shift + Enter 换行"}
+                        </span>
+                        {processing ? (
+                            <button
+                                type="button"
+                                onClick={onStop}
+                                className={cx(styles, "stop-button")}
+                                aria-label="停止生成"
+                                title="停止生成"
+                            >
+                                <Square size={13} strokeWidth={0} fill="currentColor"/>
+                            </button>
+                        ) : (
+                            <button
+                                type="button"
+                                onClick={handleSend}
+                                disabled={disabled || (!text.trim() && !(canUpload && file))}
+                                className={cx(styles, "send-button")}
+                                aria-label="发送"
+                            >
+                                <ArrowUp size={18} strokeWidth={2}/>
+                            </button>
+                        )}
                     </div>
                 </div>
             </div>

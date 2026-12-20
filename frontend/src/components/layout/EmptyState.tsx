@@ -5,6 +5,8 @@
  */
 import {Camera, Compass} from "lucide-react";
 import type {AgentConfig} from "@/types/chat";
+import styles from "./EmptyState.module.css";
+import {cx} from "@/utils/classes";
 
 interface EmptyStateProps {
     config: AgentConfig;
@@ -12,21 +14,21 @@ interface EmptyStateProps {
 
 export function EmptyState({config}: EmptyStateProps) {
     return (
-        <section className="empty-state">
-            <div className="empty-state__seal" aria-hidden="true">
+        <section className={cx(styles, "empty-state")}>
+            <div className={cx(styles, "empty-state__seal")} aria-hidden="true">
                 {config.emptyIcon === "camera" ? (
                     <Camera size={26} strokeWidth={1.6}/>
                 ) : (
                     <Compass size={26} strokeWidth={1.6}/>
                 )}
             </div>
-            <p className="empty-state__eyebrow">{config.emptyNote}</p>
-            <h2 className="empty-state__title">{config.emptyTitle}</h2>
-            <p className="empty-state__copy">{config.emptyCopy}</p>
-            <ol className="empty-state__steps">
+            <p className={cx(styles, "empty-state__eyebrow")}>{config.emptyNote}</p>
+            <h2 className={cx(styles, "empty-state__title")}>{config.emptyTitle}</h2>
+            <p className={cx(styles, "empty-state__copy")}>{config.emptyCopy}</p>
+            <ol className={cx(styles, "empty-state__steps")}>
                 {config.steps.map((step, index) => (
-                    <li key={step} className="empty-step">
-                        <span className="empty-step__num">
+                    <li key={step} className={cx(styles, "empty-step")}>
+                        <span className={cx(styles, "empty-step__num")}>
                             {String(index + 1).padStart(2, "0")}
                         </span>
                         <span>{step}</span>
