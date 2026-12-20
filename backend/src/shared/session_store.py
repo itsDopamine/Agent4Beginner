@@ -79,7 +79,10 @@ def parse_timestamp(value: Any) -> int:
     if isinstance(value, (int, float)):
         return int(value * 1000) if value < 1_000_000_000_000 else int(value)
     if isinstance(value, str) and value.strip():
-        raw = value.strip().replace("Z", "+00:00")
+        raw = value.strip()
+        # ISO 8601 的 UTC 后缀 Z 只在结尾有效；局部替换会破坏正文中的其他 Z。
+        if raw.endswith("Z"):
+            raw = raw[:-1] + "+00:00"
         try:
             dt = datetime.fromisoformat(raw)
             if dt.tzinfo is None:

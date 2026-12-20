@@ -1,6 +1,6 @@
 """上下文组装能力：共享近期原文 + 只注入当前模式摘要。
 
-从原 genshin/agents/context.py 泛化而来。核心语义（用户已确认）：
+核心语义（用户已确认）：
 - 近 N 轮对话原文对所有模式共享（模型能看到刚才另一个模式说了什么）；
 - 更早历史按 (thread_id, agent) 各自摘要，切到某模式时**只注入当前模式的摘要**，
   其他模式的更早内容不进上下文（干净、省 token）。
@@ -23,12 +23,19 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from shared.common_logger import logger
 from shared.text import content_to_text
 
-_SOURCE_HEADER_RE = re.compile(r"^【\d+】来源：.+$", re.MULTILINE)
+# 来源标注行：匹配形如「【3】来源：文件名 p.12」的引用行，用于压缩历史时保留引用。
+# 只约定"方括号序号 + 来源字样"这一通用结构，不绑定具体工具或模式。
+_SOURCE_HEADER_RE = re.compile(r"^【\d+】\s*来源[:：].+$", re.MULTILINE)
 _FAILURE_TTL_SECONDS = 600
 
 
-def _env_int(name: str, default: int) -> int:
-    return max(0, int(os.getenv(name, str(default))))
+def _env_int(*names: str, default: int) -> int:
+    """按给定的多个键名依次查找，取第一个显式设置的值；都没设置用默认值。"""
+    for name in names:
+        raw = os.getenv(name)
+        if raw is not None and raw.strip():
+            return max(0, int(raw))
+    return max(0, default)
 
 
 def _clip_text(text: str, limit: int, note: str) -> str:
@@ -115,11 +122,15 @@ def _trim_current_turn(messages: list[Any], tool_budget: int) -> list[Any]:
     for msg in messages:
         if isinstance(msg, ToolMessage):
             text = content_to_text(msg.content)
-            limit = _env_int(
-                "GENSHIN_WEB_SEARCH_MAX_CHARS" if msg.name == "web_search"
-                else "GENSHIN_RETRIEVE_RESULT_MAX_CHARS",
-                2000 if msg.name == "web_search" else 5000,
-            )
+            # 通用键名优先，兼容旧 GENSHIN_* 配置；工具名仅用于选默认预算，不绑定模式。
+            if msg.name == "web_search":
+                limit = _env_int(
+                    "AGENT_WEB_SEARCH_MAX_CHARS", "GENSHIN_WEB_SEARCH_MAX_CHARS", default=2000
+                )
+            else:
+                limit = _env_int(
+                    "AGENT_TOOL_RESULT_MAX_CHARS", "GENSHIN_RETRIEVE_RESULT_MAX_CHARS", default=5000
+                )
             clipped = _clip_text(text, limit, "工具结果过长已截断")
             trimmed.append(
                 msg.model_copy(update={"content": clipped}) if clipped != text else msg
@@ -152,10 +163,10 @@ def trim_messages_for_model(
 
     agent 非空时，较早轮次只保留当前模式自己的，近期 N 轮原文仍跨模式共享。
     """
-    max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", 4)
-    answer_max = _env_int("AGENT_HISTORY_ANSWER_MAX_CHARS", 1200)
-    digest_max = _env_int("AGENT_HISTORY_DIGEST_MAX_CHARS", 1000)
-    tool_budget = _env_int("AGENT_CURRENT_TURN_TOOL_BUDGET_CHARS", 10000)
+    max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", default=4)
+    answer_max = _env_int("AGENT_HISTORY_ANSWER_MAX_CHARS", default=1200)
+    digest_max = _env_int("AGENT_HISTORY_DIGEST_MAX_CHARS", default=1000)
+    tool_budget = _env_int("AGENT_CURRENT_TURN_TOOL_BUDGET_CHARS", default=10000)
 
     human_indices = [
         idx for idx, msg in enumerate(messages) if isinstance(msg, HumanMessage)
@@ -265,7 +276,7 @@ class ContextMiddleware(AgentMiddleware):
         return None
 
     def wrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
-        max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", 4)
+        max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", default=4)
         thread_id, user_id, agent = self._runtime_ids(request)
         older_turns = _older_turns(request.messages, max_recent, agent)
         enabled = self.summary_enabled
@@ -285,7 +296,7 @@ class ContextMiddleware(AgentMiddleware):
     async def awrap_model_call(self, request: ModelRequest, handler: Any) -> ModelResponse:
         # 异步路径暂与同步一致：摘要写入由独立后台任务/未来迭代补充，
         # 当前使用规则摘要兜底，避免阻塞回答流（见 idoc/Agent能力分层设计.md 已知限制）。
-        max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", 4)
+        max_recent = _env_int("AGENT_HISTORY_MAX_TURNS", default=4)
         thread_id, user_id, agent = self._runtime_ids(request)
         older_turns = _older_turns(request.messages, max_recent, agent)
         enabled = self.summary_enabled
