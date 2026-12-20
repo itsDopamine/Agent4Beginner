@@ -19,8 +19,21 @@ from contextvars import ContextVar
 from dataclasses import dataclass
 from typing import Any
 
-# 正文引用标记：[1]、[12]。后端用于校验/测试，前端有等价正则。
-CITATION_RE = re.compile(r"\[(\d+)\]")
+# 正文引用标记：兼容半角 [1] 与全角【1】。中文模型常按语境输出全角，
+# 只认半角会让来源区永远为空；前端 utils/citations.ts 须保持同一规则。
+CITATION_RE = re.compile(r"\[(\d+)\]|【(\d+)】")
+
+
+def citation_refs(text: str) -> list[int]:
+    """提取正文引用编号，兼容全角/半角，按出现顺序去重。"""
+    result: list[int] = []
+    seen: set[int] = set()
+    for half, full in CITATION_RE.findall(text or ""):
+        ref = int(half or full)
+        if ref not in seen:
+            seen.add(ref)
+            result.append(ref)
+    return result
 
 # 模型可能一次调用多个工具、工具也可能在 to_thread 里分配编号；临界区极短，
 # 用一把模块级锁保证 allocate 不会并发拿到同一编号。
@@ -94,8 +107,18 @@ def _location_of(source: dict[str, Any]) -> str:
     return str(source.get("location") or "")
 
 
-def format_catalog(sources: list[dict[str, Any]]) -> str:
-    """把带 ref 的来源格式化为给模型看的编号目录；无来源时返回空串。"""
+def format_catalog(sources: list[dict[str, Any]], snippet_chars: int | None = None) -> str:
+    """把带 ref 的来源格式化为给模型看的编号目录；无来源时返回空串。
+
+    每条来源必须带摘要片段：模型看不到片段就无法判断该引用哪条，只会反复调用工具
+    （查天气触发 16 次循环的诱因）。snippet_chars 为 None 时读全局配置，0 表示不带摘要。
+    """
+    if snippet_chars is None:
+        from shared.config import CATALOG_SNIPPET_CHARS
+
+        snippet_chars = CATALOG_SNIPPET_CHARS
+    from shared.text import clean_snippet
+
     lines: list[str] = []
     for source in sources:
         ref = source.get("ref")
@@ -105,12 +128,17 @@ def format_catalog(sources: list[dict[str, Any]]) -> str:
         location = _location_of(source)
         if location:
             line += f"（{location}）"
+        if snippet_chars > 0:
+            snippet = clean_snippet(source.get("snippet") or "")[:snippet_chars]
+            if snippet:
+                line += f"：{snippet}"
         lines.append(line)
     return "\n".join(lines)
 
 
 __all__ = [
     "CITATION_RE",
+    "citation_refs",
     "CitationRegistry",
     "bind_registry",
     "current_registry",

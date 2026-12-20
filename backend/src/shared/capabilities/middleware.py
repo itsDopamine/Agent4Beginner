@@ -7,7 +7,6 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any, Iterable
 
 from langchain.agents.middleware import (
@@ -54,14 +53,10 @@ class ExtraBodyMiddleware(AgentMiddleware):
 
     @staticmethod
     def _context_extra_body(request: ModelRequest) -> dict[str, Any]:
+        from shared.capabilities.context import context_value
+
         runtime = getattr(request, "runtime", None)
-        context = getattr(runtime, "context", None)
-        if isinstance(context, dict):
-            value = context.get("extra_body")
-        elif context is not None:
-            value = getattr(context, "extra_body", None)
-        else:
-            value = None
+        value = context_value(getattr(runtime, "context", None), "extra_body")
         return dict(value) if isinstance(value, dict) else {}
 
     @classmethod
@@ -83,25 +78,30 @@ class ExtraBodyMiddleware(AgentMiddleware):
 
 
 def base_middleware() -> list[Any]:
-    """基础中间件：所有模式默认启用（消息时间戳 + 请求级 extra_body 注入）。"""
-    return [MessageTimeMiddleware(), ExtraBodyMiddleware()]
+    """基础中间件：所有模式无条件启用，不是模式可选装饰。
 
+    包含四类 agent 运行基础设施：
+    - 消息时间戳；
+    - 请求级 extra_body 注入（深度思考等开关）；
+    - 工具调用上限（防工具循环）；
+    - 模型调用上限（防 agent 循环把 token 撑爆）。
+    预算集中在 shared.config，默认开启；上限为 0 表示显式关闭该项。
+    """
+    from shared.config import MAX_MODEL_CALLS_PER_TURN, MAX_TOOL_CALLS_PER_TURN
 
-def optional_limit_middleware() -> list[Any]:
-    """可选调用上限中间件：按环境开关追加，控制成本与防止死循环。"""
-    result: list[Any] = []
-    tool_limit = int(os.getenv("AGENT_MAX_TOOL_CALLS_PER_TURN", "0"))
-    model_limit = int(os.getenv("AGENT_MAX_MODEL_CALLS_PER_TURN", "0"))
-    if tool_limit > 0:
+    result: list[Any] = [MessageTimeMiddleware(), ExtraBodyMiddleware()]
+    if MAX_TOOL_CALLS_PER_TURN > 0:
+        # exit_behavior=end：到工具上限直接终止，避免 continue 模式下模型在工具被
+        # 屏蔽后仍空转多轮、每轮重发全量 prompt（token 浪费的主要来源之一）。
         result.append(
             ToolCallLimitMiddleware(
-                tool_name=None, run_limit=tool_limit, exit_behavior="continue"
+                tool_name=None, run_limit=MAX_TOOL_CALLS_PER_TURN, exit_behavior="end"
             )
         )
-    if model_limit > 0:
+    if MAX_MODEL_CALLS_PER_TURN > 0:
         result.append(
             ModelCallLimitMiddleware(
-                run_limit=model_limit, exit_behavior="end"
+                run_limit=MAX_MODEL_CALLS_PER_TURN, exit_behavior="end"
             )
         )
     return result
@@ -111,5 +111,4 @@ __all__ = [
     "ExtraBodyMiddleware",
     "base_middleware",
     "merge_middleware",
-    "optional_limit_middleware",
 ]

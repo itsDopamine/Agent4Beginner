@@ -134,8 +134,7 @@ def _env_optional_int(name: str) -> int | None:
 
 MODEL_TEMPERATURE = _env_optional_float("GENSHIN_MODEL_TEMPERATURE")
 MODEL_MAX_TOKENS = _env_optional_int("GENSHIN_MODEL_MAX_TOKENS")
-MAX_TOOL_CALLS_PER_TURN = max(0, int(os.getenv("GENSHIN_MAX_TOOL_CALLS_PER_TURN", "4")))
-MAX_MODEL_CALLS_PER_TURN = max(0, int(os.getenv("GENSHIN_MAX_MODEL_CALLS_PER_TURN", "6")))
+# 调用循环上限已下沉为基础能力，统一在 shared.config 的 AGENT_MAX_* 配置，领域不再重复定义。
 STREAM_TIMEOUT = max(1.0, float(os.getenv("GENSHIN_STREAM_TIMEOUT", "180")))
 MODELS_CACHE_TTL = max(0.0, float(os.getenv("GENSHIN_MODELS_CACHE_TTL", "300")))
 MODELS_EXCLUDE = {

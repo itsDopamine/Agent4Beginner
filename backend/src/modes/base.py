@@ -16,14 +16,14 @@ from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable
 
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, RemoveMessage, ToolMessage
+from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from shared.capabilities.citations import bind_registry
 from shared.capabilities.context import ContextMiddleware
 from shared.capabilities.middleware import (
     base_middleware,
     merge_middleware,
-    optional_limit_middleware,
 )
 from shared.capabilities.models import (
     ModelFactory,
@@ -44,7 +44,9 @@ from shared.text import content_to_text, extract_query, extract_reasoning
 # 否则前端消息底部的用量与来源入口在刷新/切换会话后消失。
 
 _LIMIT_NOTICE_PREFIXES = (
-    "Model call limit", "Model call limits exceeded", "Tool call limit reached",
+    "Model call limit", "Model call limits exceeded",
+    "Tool call limit reached", "Tool call limit exceeded",
+    "Execution stopped before",
 )
 
 
@@ -193,7 +195,6 @@ class ModeConfig:
     # 默认结构化事件流：思考/工具/来源/用量对所有模式统一产出
     stream_kind: str = STREAM_EVENTS
     enable_image: bool = False
-    enable_context: bool = False         # 是否启用共享近期+各自摘要中间件
     context_schema: type | None = None
     default_error: str = "回答失败，请稍后再试。"
 
@@ -221,6 +222,8 @@ class StreamState:
     call_started: dict[str, float] = field(default_factory=dict)
     pending_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
     call_seq: int = 0
+    # 限流中间件注入的提示文档不应作为正文 emit 给用户；一旦命中即抑制后续文本。
+    suppress_text: bool = False
 
 
 class BaseMode:
@@ -240,10 +243,15 @@ class BaseMode:
         return self.config.key
 
     def build_middleware(self) -> list[Any]:
-        """基础中间件 + 可选限流 + 模式额外中间件 + 上下文中间件，按 name 去重。"""
-        groups: list[list[Any]] = [base_middleware(), optional_limit_middleware()]
-        if self.config.enable_context:
-            groups.append([ContextMiddleware(self.runtime.session_store)])
+        """基础中间件 + 上下文/记忆中间件 + 模式额外中间件，按 name 去重。
+
+        循环控制、上下文裁剪、记忆摘要都是 agent 运行基础设施，对所有模式无条件
+        启用，不是模式可选装饰；模式只能通过 extra_middleware 追加自己的专属能力。
+        """
+        groups: list[list[Any]] = [
+            base_middleware(),
+            [ContextMiddleware(self.runtime.session_store)],
+        ]
         for factory in self.config.extra_middleware:
             groups.append(list(factory()) if callable(factory) else list(factory))
         return merge_middleware(*groups)
@@ -295,8 +303,53 @@ class BaseMode:
         message = message.model_copy(update={"additional_kwargs": additional})
         return [message]
 
-    def build_config(self, thread_id: str, user_id: str) -> dict[str, Any]:
+    def build_config(self, thread_id: str) -> dict[str, Any]:
         return {"configurable": {"thread_id": thread_id}}
+
+    @staticmethod
+    def _last_human_index(messages: list[Any]) -> int | None:
+        """倒序找最后一条 HumanMessage 的下标，供重置/取消清理共用。"""
+        for i in range(len(messages) - 1, -1, -1):
+            if isinstance(messages[i], HumanMessage):
+                return i
+        return None
+
+    async def _reset_tail(self, agent: Any, config: dict[str, Any]) -> None:
+        """重新生成时清掉最后一条人类消息之后的旧回答，避免脏尾部干扰。"""
+        snapshot = await agent.aget_state(config)
+        messages = list((snapshot.values or {}).get("messages") or []) if snapshot else []
+        last_human = self._last_human_index(messages)
+        if last_human is None:
+            return
+        await agent.aupdate_state(
+            config,
+            {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages[: last_human + 1]]},
+        )
+
+    async def _cleanup_after_cancel(self, agent: Any, config: dict[str, Any]) -> None:
+        """取消后清掉不完整的回答尾部（有 tool_calls 却无结果时）。
+
+        所有模式统一：避免残留脏 checkpoint 靠 LangGraph 兜底修复。用异步 API，
+        不在事件循环里做阻塞同步调用。
+        """
+        try:
+            snapshot = await agent.aget_state(config)
+            messages = list((snapshot.values or {}).get("messages") or []) if snapshot else []
+            last_human = self._last_human_index(messages)
+            if last_human is None:
+                return
+            tail = messages[last_human + 1:]
+            if not tail:
+                return
+            last = tail[-1]
+            if isinstance(last, AIMessage) and not last.tool_calls and content_to_text(last.content).strip():
+                return
+            await agent.aupdate_state(
+                config,
+                {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages[: last_human + 1]]},
+            )
+        except Exception:
+            logger.exception("清理取消状态失败")
 
     def build_context(
         self, user_id: str, agent: str | None = None, enable_thinking: bool | None = None
@@ -366,8 +419,15 @@ class BaseMode:
                 events.append(("thinking", {"delta": reasoning}))
             text = content_to_text(chunk.content, join_sep="")
             if text:
-                state.answer_parts.append(text)
-                events.append(("text", {"delta": text}))
+                # 限流提示（"Model call limits exceeded..." 等）是中间件文档，
+                # 不是模型回答；history 路径已过滤，流式路径在此对齐，避免用户看到。
+                if _is_limit_notice(text) or any(
+                    phrase in text for phrase in _LIMIT_NOTICE_PREFIXES
+                ):
+                    state.suppress_text = True
+                if not state.suppress_text:
+                    state.answer_parts.append(text)
+                    events.append(("text", {"delta": text}))
         elif mode == "tools":
             event_name = data.get("event")
             if event_name == "tool-started":
@@ -429,14 +489,18 @@ class BaseMode:
         started_at = time.perf_counter()
         try:
             agent = await self.get_agent(request.model)
+            thread_config = self.build_config(request.thread_id)
             prompt = (request.message or "").strip()
             if not prompt and not request.regenerate:
                 yield ("error", {"message": "消息不能为空"})
                 return
-            messages = [] if request.regenerate else self.build_messages(
-                prompt, request.image_url, agent=self.config.key
-            )
-            thread_config = self.build_config(request.thread_id, user_id)
+            if request.regenerate:
+                await self._reset_tail(agent, thread_config)
+                messages: list[Any] = []
+            else:
+                messages = self.build_messages(
+                    prompt, request.image_url, agent=self.config.key
+                )
             context = self.build_context(user_id, enable_thinking=request.enable_thinking)
             async for mode, data in self.invoke(agent, messages, thread_config, context):
                 for event, payload in self.translate_chunk(mode, data, state):
@@ -454,6 +518,8 @@ class BaseMode:
             )
             yield ("done", {"thread_id": request.thread_id})
         except asyncio.CancelledError:
+            if agent is not None:
+                await self._cleanup_after_cancel(agent, self.build_config(request.thread_id))
             raise
         except Exception as exc:
             logger.exception("%s 模式回答失败", self.config.key)

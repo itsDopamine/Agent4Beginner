@@ -7,6 +7,7 @@ import unittest
 
 from shared.capabilities.citations import (
     CITATION_RE,
+    citation_refs,
     CitationRegistry,
     attach_refs,
     bind_registry,
@@ -47,8 +48,14 @@ class CitationRegistryTests(unittest.TestCase):
         self.assertEqual(result, [1, 2, 3])
 
     def test_citation_regex_matches_only_bracketed_numbers(self):
-        self.assertEqual(CITATION_RE.findall("结论见 [1] 与 [12]。"), ["1", "12"])
-        self.assertEqual(CITATION_RE.findall("普通 [文本] 与链接[a](url)"), [])
+        self.assertEqual(citation_refs("结论见 [1] 与 [12]。"), [1, 12])
+        self.assertEqual(citation_refs("普通 [文本] 与链接[a](url)"), [])
+
+    def test_citation_refs_accept_fullwidth_brackets(self):
+        # 中文模型常输出全角【n】，必须与半角 [n] 等价，否则来源区永远为空。
+        self.assertEqual(citation_refs("结论见【1】与【12】。"), [1, 12])
+        self.assertEqual(citation_refs("混用 [2] 和【3】，再重复【2】"), [2, 3])
+        self.assertEqual(citation_refs("普通【文本】与链接[a](url)"), [])
 
 
 class FormatCatalogTests(unittest.TestCase):
