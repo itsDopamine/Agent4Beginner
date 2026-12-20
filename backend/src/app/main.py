@@ -20,7 +20,7 @@ setup_logging()
 app = FastAPI(
     title="Personal Chief API",
     description="私厨",
-    version="0.3.0"
+    version="0.4.0"
 )
 
 account_store = AccountStore()
