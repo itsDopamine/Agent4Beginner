@@ -10,12 +10,13 @@
 from __future__ import annotations
 
 import asyncio
+import re
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable
 
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage
+from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
 from shared.capabilities.context import ContextMiddleware
 from shared.capabilities.middleware import (
@@ -30,7 +31,139 @@ from shared.common_logger import logger
 from shared.db import AgentRuntime
 from shared.schemas import ChatRequest
 from shared.session_store import stamp_message_time
-from shared.text import content_to_text, extract_reasoning
+from shared.text import content_to_text, extract_query, extract_reasoning
+
+# ---- 历史消息通用解析：token 用量、思考、工具步骤与来源 ----
+# 所有模式共用同一 checkpointer；历史读取统一还原这些字段，
+# 否则前端消息底部的用量与来源入口在刷新/切换会话后消失。
+
+_LIMIT_NOTICE_PREFIXES = (
+    "Model call limit", "Model call limits exceeded", "Tool call limit reached",
+)
+_SOURCE_RE = re.compile(r"^【\d+】来源：(.+)$", re.MULTILINE)
+
+
+def _is_limit_notice(text: str) -> bool:
+    return text.strip().startswith(_LIMIT_NOTICE_PREFIXES)
+
+
+def _usage_from_metadata(usage: Any) -> dict[str, int] | None:
+    if not isinstance(usage, dict):
+        return None
+    inp = int(usage.get("input_tokens") or 0)
+    out = int(usage.get("output_tokens") or 0)
+    total = int(usage.get("total_tokens") or (inp + out))
+    details = usage.get("output_token_details")
+    reasoning = int(details.get("reasoning") or 0) if isinstance(details, dict) else 0
+    if inp <= 0 and out <= 0 and total <= 0:
+        return None
+    return {
+        "input_tokens": inp, "output_tokens": out,
+        "total_tokens": total, "reasoning_tokens": reasoning,
+    }
+
+
+def _sum_usage(calls: list[dict[str, int]]) -> dict[str, int]:
+    return {
+        "input_tokens": sum(c["input_tokens"] for c in calls),
+        "output_tokens": sum(c["output_tokens"] for c in calls),
+        "total_tokens": sum(c["total_tokens"] for c in calls),
+        "reasoning_tokens": sum(c["reasoning_tokens"] for c in calls),
+    }
+
+
+def _normalize_source_item(item: Any) -> dict[str, Any] | None:
+    if not isinstance(item, dict):
+        return None
+    source = str(item.get("source") or "").strip()
+    location = str(item.get("location") or "").strip()
+    if not source and not location:
+        return None
+    result: dict[str, Any] = {"source": source or location, "location": location}
+    for key in ("snippet", "url", "doc_type"):
+        value = item.get(key)
+        if isinstance(value, str) and value.strip():
+            result[key] = value.strip()
+    for key in ("page", "chunk_index"):
+        value = item.get(key)
+        if isinstance(value, (int, float)):
+            result[key] = int(value)
+    return result
+
+
+def _sources_from_artifact(artifact: Any) -> list[dict[str, Any]]:
+    if not isinstance(artifact, dict):
+        return []
+    raw = artifact.get("sources")
+    if not isinstance(raw, list):
+        return []
+    result: list[dict[str, Any]] = []
+    seen: set[tuple] = set()
+    for item in raw:
+        normalized = _normalize_source_item(item)
+        if normalized is None:
+            continue
+        key = (
+            normalized.get("source"), normalized.get("location"),
+            normalized.get("chunk_index"), normalized.get("url"),
+        )
+        if key in seen:
+            continue
+        seen.add(key)
+        result.append(normalized)
+    return result
+
+
+def _summarize_tool_result(
+    tool_name: str, content: str, artifact: Any = None
+) -> dict[str, Any]:
+    text = content.strip()
+    if text.startswith("Tool call limit exceeded") or text.startswith("Execution stopped before"):
+        return {"status": "error", "summary": "已达单轮工具调用上限", "sources": []}
+    artifact_sources = _sources_from_artifact(artifact)
+    if tool_name == "retrieve_lore":
+        if text.startswith("知识库暂不可用"):
+            return {"status": "error", "summary": "资料库暂不可用", "sources": []}
+        if artifact_sources:
+            return {"status": "done", "summary": f"命中 {len(artifact_sources)} 条资料", "sources": artifact_sources[:8]}
+        if text.startswith("知识库中没有相关内容") or not text:
+            return {"status": "done", "summary": "未命中相关资料", "sources": []}
+        labels = [m.strip() for m in _SOURCE_RE.findall(text) if m.strip()]
+        seen: set[str] = set()
+        sources = []
+        for label in labels:
+            if label in seen:
+                continue
+            seen.add(label)
+            source, _, location = label.partition("（")
+            sources.append({"source": source.strip(), "location": location.rstrip("）").strip()})
+        return {
+            "status": "done",
+            "summary": f"命中 {len(sources)} 条资料" if sources else "已完成检索",
+            "sources": sources[:8],
+        }
+    if tool_name == "web_search":
+        if text.startswith("搜索失败"):
+            return {"status": "error", "summary": f"搜索失败：{text.split('：', 1)[-1][:120]}", "sources": []}
+        match = re.search(r"结果总数\s*(\d+)", text)
+        return {
+            "status": "done",
+            "summary": f"网络搜索返回 {match.group(1)} 条结果" if match else text[:120],
+            "sources": artifact_sources[:5],
+        }
+    return {"status": "done", "summary": text[:120], "sources": artifact_sources}
+
+
+def _tool_output_text(output: Any) -> str:
+    if isinstance(output, str):
+        return output
+    content = getattr(output, "content", None)
+    if content is not None:
+        return content_to_text(content) or str(content)
+    if isinstance(output, dict):
+        return content_to_text(output.get("content")) or str(output.get("content") or "")
+    return str(output)
+
 
 # 流式种类：text = 裸文本分片；events = 结构化 SSE event+data
 STREAM_TEXT = "text"
@@ -214,7 +347,11 @@ class BaseMode:
         return self.config.default_error
 
     def get_messages(self, thread_id: str) -> list[dict[str, Any]]:
-        """基础历史读取：checkpoint → messages → role/content/timestamp/agent。"""
+        """通用历史读取：还原角色、模式、思考、工具步骤/来源与 token 用量。
+
+        所有模式共用同一 checkpointer，历史接口也统一走基类读取器；
+        用量/思考/步骤/来源属于通用展示能力，不能只由某个模式自己还原。
+        """
         checkpoint = self.runtime.checkpointer.get({"configurable": {"thread_id": thread_id}})
         if not checkpoint:
             return []
@@ -224,22 +361,75 @@ class BaseMode:
 
         fallback_ts = parse_timestamp(checkpoint.get("ts"))
         result: list[dict[str, Any]] = []
+        pending_steps: list[dict[str, Any]] = []
+        step_map: dict[str, dict[str, Any]] = {}
+        pending_thinking: list[str] = []
+        pending_usage: list[dict[str, int]] = []
+
         for msg in messages:
-            text = content_to_text(msg.content, join_sep="")
-            if not text:
-                continue
             ts = message_timestamp(msg) or fallback_ts
             additional = getattr(msg, "additional_kwargs", {}) or {}
             msg_agent = str(additional.get("agent") or self.config.key)
+
             if isinstance(msg, HumanMessage):
-                result.append({"role": "user", "content": msg.content, "timestamp": ts, "agent": msg_agent})
+                if msg.content:
+                    result.append({
+                        "role": "user", "content": msg.content,
+                        "timestamp": ts, "agent": msg_agent,
+                    })
+                pending_steps, step_map, pending_thinking, pending_usage = [], {}, [], []
+
             elif isinstance(msg, (AIMessage, AIMessageChunk)):
-                entry: dict[str, Any] = {"role": "assistant", "content": text, "timestamp": ts, "agent": msg_agent}
-                if self.config.use_reasoning_middleware:
-                    reasoning = extract_reasoning(msg)
-                    if reasoning:
-                        entry["thinking"] = reasoning
-                result.append(entry)
+                usage = _usage_from_metadata(getattr(msg, "usage_metadata", None))
+                if usage:
+                    pending_usage.append(usage)
+                reasoning = extract_reasoning(msg)
+                if reasoning:
+                    pending_thinking.append(reasoning)
+                for tool_call in msg.tool_calls or []:
+                    step = {
+                        "id": str(tool_call.get("id") or ""),
+                        "name": str(tool_call.get("name") or ""),
+                        "query": extract_query(tool_call.get("args")),
+                        "status": "done",
+                    }
+                    pending_steps.append(step)
+                    if step["id"]:
+                        step_map[step["id"]] = step
+
+                text = content_to_text(msg.content, join_sep="")
+                if text and not _is_limit_notice(text):
+                    entry: dict[str, Any] = {
+                        "role": "assistant", "content": text,
+                        "timestamp": ts, "agent": msg_agent,
+                    }
+                    if pending_thinking:
+                        entry["thinking"] = "".join(pending_thinking)
+                    if pending_steps:
+                        entry["steps"] = [dict(step) for step in pending_steps]
+                    if pending_usage:
+                        total = _sum_usage(pending_usage)
+                        total["calls"] = len(pending_usage)
+                        entry["usage"] = total
+                    result.append(entry)
+                if text:
+                    # 文本到达意味着本轮答完；中间只发工具调用的 AIMessage 不能清空，
+                    # 否则紧随其后的 ToolMessage 找不到对应步骤，来源会全部丢失。
+                    pending_steps, step_map, pending_thinking, pending_usage = [], {}, [], []
+
+            elif isinstance(msg, ToolMessage):
+                step = step_map.get(str(msg.tool_call_id or ""))
+                if step is None:
+                    continue
+                info = _summarize_tool_result(
+                    str(msg.name or step["name"]),
+                    _tool_output_text(msg),
+                    artifact=getattr(msg, "artifact", None),
+                )
+                step["status"] = info["status"]
+                step["summary"] = info["summary"]
+                if info["sources"]:
+                    step["sources"] = info["sources"]
         return result
 
     def clear_messages(self, thread_id: str) -> None:
