@@ -5,7 +5,7 @@
 > 约束：在线链路不调用 MinerU/OCR；不向 C 盘写文件；不引入 UI 组件库；后端改动只在 `dev-back`，未经确认不提交。
 
 > [!warning] 历史方案（2026-12-20 起已演进）
-> 本文的 RAG 链路仍然有效，但目录/端口/启动命令已变：考据 RAG 现位于 `backend/src/domains/lore/rag/`，数据在 `backend/src/data/lore/`，随单应用 `server.py`（8001）运行；入库/评估命令改为 `uv run python -m domains.lore.rag.ingest` / `evaluate`（加 `PYTHONPATH=src`）。文中 `genshin/` 路径与 8002 端口为历史记录，以 `README.md` 当前版本为准。
+> 本文的 RAG 链路仍然有效，但目录/端口/启动命令已变：考据 RAG 现位于 `backend/src/domains/lore/rag/`，数据在 `backend/src/data/genshin_lore/`，随单应用 `server.py`（8001）运行；入库/评估命令改为 `uv run python -m domains.lore.rag.ingest` / `evaluate`（加 `PYTHONPATH=src`）。文中 `genshin/` 路径与 8002 端口为历史记录，以 `README.md` 当前版本为准。
 
 ## 0. 官方文档核对结论（2026-12-18）
 

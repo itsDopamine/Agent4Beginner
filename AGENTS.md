@@ -61,7 +61,7 @@ frontend/
 5. **流式协议（按模式分发）**：`general`/`chef` 的 `POST /api/v1/chat/stream` 声明 `text/event-stream` 但 `yield` 纯文本分片；`lore` 走 `POST /api/v1/chat/stream/events`，输出 `event: <name>\ndata: <json>` 结构化帧（思考/工具/来源/token）。改协议时两端要同步改。
 6. **静态导出约束**：`next.config.ts` 是 `output: "export"`，不能用 server actions、依赖服务端的 route handler、`rewrites`、`next/image` 优化；`npm start` 会直接报错。新增交互只能是客户端组件（`"use client"`）+ 请求 8001。
 7. **跨域**：后端 CORS 全开，开发时前端从 3000 直连 8001，不需要代理配置。
-8. **领域资产**：`domains/chef`（图片上传）、`domains/lore`（RAG 检索与考据配置）只放领域能力，不放应用入口与编排；RAG 数据在 `backend/src/data/lore`（纯 ASCII 路径，FAISS 要求），迁移源旧库在 `backend/src/data/legacy`。
+8. **领域资产**：`domains/chef`（图片上传）、`domains/lore`（RAG 检索与考据配置）只放领域能力，不放应用入口与编排；RAG 数据在 `backend/src/data/genshin_lore`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏）。
 
 ## 分支策略
 
