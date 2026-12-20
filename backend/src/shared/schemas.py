@@ -1,7 +1,7 @@
-"""共享请求/响应模型：消除两处 schemas.py 的逐字重复。
+"""共享请求/响应模型：全应用唯一的 Pydantic schema 定义处。
 
 统一 ChatRequest：agent 缺省 general；image_url 仅图片模式使用；regenerate 仅
-需要重新生成的模式使用。各域 schemas.py 保留 re-export，兼容既有 import 路径。
+需要重新生成的模式使用。
 """
 
 from __future__ import annotations

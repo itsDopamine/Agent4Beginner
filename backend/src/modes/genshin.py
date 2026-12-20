@@ -1,8 +1,8 @@
 """考据模式：覆盖人设 + RAG 工具 + 思考字段模型 + 上下文裁剪 + 结构化 SSE 事件。
 
-领域 heavy 资产（RAG、思考字段、来源标注、token 统计）保留在 genshin/ 与
-shared/capabilities，此处只做编排与事件翻译，不重写检索/模型兼容逻辑。
-GenshinMode 覆写 stream 以实现完整事件流，复用 BaseMode 的 get_agent/build_messages/invoke。
+领域 heavy 资产（RAG、来源标注）在 domains/genshin/，思考字段兼容与上下文裁剪
+在 shared/capabilities；此处只做编排与事件翻译，不重写检索/模型兼容逻辑。
+GenshinMode 覆写 stream 以实现取消清理与超时等专属编排，事件翻译复用基类。
 """
 
 from __future__ import annotations
@@ -49,7 +49,17 @@ from shared.text import content_to_text
 )
 async def retrieve_lore(query: str) -> tuple[str, dict[str, Any]]:
     text, sources = await asyncio.to_thread(retrieve_context, query)
-    return (_clip_tool_output(text, 5000), {"sources": sources})
+    # 工具自描述摘要与状态：基类只做通用透传，不写死本工具名。
+    if text.startswith("知识库暂不可用"):
+        summary, status = "资料库暂不可用", "error"
+    elif not text or text.startswith("知识库中没有相关内容"):
+        summary, status = "未命中相关资料", "done"
+    else:
+        summary, status = f"命中 {len(sources)} 条资料", "done"
+    return (
+        _clip_tool_output(text, 5000),
+        {"sources": sources, "status": status, "summary": summary},
+    )
 
 
 @dataclass
@@ -114,7 +124,7 @@ class GenshinMode(BaseMode):
     ) -> Any:
         return ChatContext(
             user_id=user_id,
-            agent="genshin",
+            agent=agent or self.config.key,
             extra_body=map_request_params(enable_thinking=enable_thinking),
         )
 
@@ -154,14 +164,18 @@ class GenshinMode(BaseMode):
             logger.exception("考据回答失败")
             yield ("error", {"message": self.friendly_error(exc)})
 
+    @staticmethod
+    def _last_human_index(messages: list[Any]) -> int | None:
+        """倒序找最后一条 HumanMessage 的下标，供重置/取消清理共用。"""
+        for i in range(len(messages) - 1, -1, -1):
+            if isinstance(messages[i], HumanMessage):
+                return i
+        return None
+
     async def _reset_tail(self, agent: Any, config: dict[str, Any]) -> None:
         state = await agent.aget_state(config)
         messages = list((state.values or {}).get("messages") or []) if state else []
-        last_human = None
-        for i in range(len(messages) - 1, -1, -1):
-            if isinstance(messages[i], HumanMessage):
-                last_human = i
-                break
+        last_human = self._last_human_index(messages)
         if last_human is None:
             return
         await agent.aupdate_state(config, {"messages": [RemoveMessage(id=REMOVE_ALL_MESSAGES), *messages[: last_human + 1]]})
@@ -170,11 +184,7 @@ class GenshinMode(BaseMode):
         try:
             state = agent.get_state(config)
             messages = list((state.values or {}).get("messages") or []) if state else []
-            last_human = None
-            for i in range(len(messages) - 1, -1, -1):
-                if isinstance(messages[i], HumanMessage):
-                    last_human = i
-                    break
+            last_human = self._last_human_index(messages)
             if last_human is None:
                 return
             tail = messages[last_human + 1:]

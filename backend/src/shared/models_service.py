@@ -1,44 +1,28 @@
-"""统一模型列表服务：查询百炼额度、TTL 缓存、失败兜底、手动刷新。
+"""统一模型列表服务：查询当前模型网关额度、TTL 缓存、失败兜底、手动刷新。
 
-以原 genshin 版 models.py（更完整）为基线，私厨也获得缓存，解决每次查外网 4~5s。
+模型清单、类型、排除项等供应商相关配置集中在 shared/config.py，本服务只读配置；
+更换模型网关时改配置与 bailian SDK 适配层，本文件逻辑不变。
 """
 
 from __future__ import annotations
 
 import asyncio
-import logging
 import os
 from typing import Any
 
 from bailian import BailianClient, select_models
 from shared.cache import TTLCache
 from shared.common_logger import logger
+from shared.config import (
+    EXPOSED_MODEL_TYPES,
+    MODELS_EXCLUDE,
+    MODEL_TYPES,
+    PREFERRED_MODELS,
+    RESULT_LIMIT,
+)
 from shared.schemas import ModelOption
 
-PREFERRED_MODELS: list[str] = [
-    "qwen4-max",
-    "qwen3.5-omni-plus",
-    "deepseek-v4.1-flash",
-    "qwen-mt-flash",
-    "decision-model",
-]
-EXPOSED_TYPES: list[str] = ["Text", "Multimodal"]
-RESULT_LIMIT = 5
-
-DEFAULT_MODEL_TYPES: dict[str, str] = {
-    "qwen4-max": "Text",
-    "qwen3.5-omni-plus": "Multimodal",
-    "deepseek-v4.1-flash": "Text",
-    "qwen-mt-flash": "Text",
-    "decision-model": "Text",
-}
-
 MODELS_CACHE_TTL = max(0.0, float(os.getenv("AGENT_MODELS_CACHE_TTL", "300")))
-MODELS_EXCLUDE = {
-    name.strip().lower()
-    for name in (os.getenv("AGENT_MODELS_EXCLUDE") or "qwen-mt-flash,decision-model").split(",")
-    if name.strip()
-}
 
 _models_cache = TTLCache(maxsize=1, ttl=MODELS_CACHE_TTL) if MODELS_CACHE_TTL > 0 else None
 _last_good_models: list[dict] | None = None
@@ -48,7 +32,7 @@ def _default_models() -> list[dict]:
     return [
         {
             "model": model,
-            "type": DEFAULT_MODEL_TYPES.get(model, "Text"),
+            "type": MODEL_TYPES.get(model, "Text"),
             "remaining": 0,
             "total": 0,
         }
@@ -60,7 +44,7 @@ def _fetch_models_sync() -> list[dict]:
     quotas = BailianClient().list_free_tier_quotas()
     selected = select_models(
         quotas,
-        types=EXPOSED_TYPES,
+        types=EXPOSED_MODEL_TYPES,
         preferred=PREFERRED_MODELS,
         limit=RESULT_LIMIT + len(MODELS_EXCLUDE),
     )
@@ -108,4 +92,4 @@ async def list_models(*, refresh: bool = False) -> list[ModelOption]:
     return _to_options(items)
 
 
-__all__ = ["list_models", "PREFERRED_MODELS", "EXPOSED_TYPES", "RESULT_LIMIT"]
+__all__ = ["list_models"]
