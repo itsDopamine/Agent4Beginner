@@ -6,13 +6,14 @@
 
 from __future__ import annotations
 
-import os
 from typing import Any, Callable
 
 from langchain.chat_models import init_chat_model
 from langchain_core.messages import AIMessage, AIMessageChunk
 from langchain_core.outputs import ChatResult
 from langchain_openai import ChatOpenAI
+
+from shared.config import MODEL_API_KEY, MODEL_BASE_URL
 
 # 模型工厂签名：(model 名) -> 聊天模型实例
 # 请求级开关不进工厂：由 ExtraBodyMiddleware 在每次调用时经 model_settings 动态注入，
@@ -96,12 +97,12 @@ def map_request_params(enable_thinking: bool | None = None) -> dict[str, Any]:
 
 
 def simple_model_factory(model: str) -> Any:
-    """默认模型工厂：OpenAI 兼容接口，不保留思考字段（通用/私厨模式足够）。"""
+    """简单模型工厂：OpenAI 兼容接口，不保留思考字段。需要思考字段时用 reasoning_model_factory。"""
     return init_chat_model(
         model=model,
         model_provider="openai",
-        base_url=os.getenv("DASHSCOPE_BASE_URL"),
-        api_key=os.getenv("DASHSCOPE_API_KEY"),
+        base_url=MODEL_BASE_URL,
+        api_key=MODEL_API_KEY,
     )
 
 
@@ -113,8 +114,8 @@ def reasoning_model_factory(**extra_kwargs: Any) -> ModelFactory:
     """
     base: dict[str, Any] = {
         "model": "",
-        "base_url": os.getenv("DASHSCOPE_BASE_URL"),
-        "api_key": os.getenv("DASHSCOPE_API_KEY"),
+        "base_url": MODEL_BASE_URL,
+        "api_key": MODEL_API_KEY,
         "stream_usage": True,
     }
     base.update(extra_kwargs)

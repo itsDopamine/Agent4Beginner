@@ -39,6 +39,36 @@ DEFAULT_MODEL = (
     or os.getenv("QWEN4_MAX_MODEL")
 )
 
+
+# ---- 模型网关配置（供应商相关的清单集中在此，换网关只改本段） ----
+# 聊天模型走 OpenAI 兼容接口；地址与密钥由环境变量注入，能力层不直接读具体厂商变量名。
+MODEL_BASE_URL = os.getenv("DASHSCOPE_BASE_URL")
+MODEL_API_KEY = os.getenv("DASHSCOPE_API_KEY")
+
+
+def _env_csv(name: str, default: str) -> list[str]:
+    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+
+
+# 模型选择器优先展示的模型与类型兜底；顺序即展示优先级。
+PREFERRED_MODELS = _env_csv(
+    "AGENT_PREFERRED_MODELS",
+    "qwen4-max,qwen3.5-omni-plus,deepseek-v4.1-flash,qwen-mt-flash,decision-model",
+)
+MODEL_TYPES = {
+    "qwen4-max": "Text",
+    "qwen3.5-omni-plus": "Multimodal",
+    "deepseek-v4.1-flash": "Text",
+    "qwen-mt-flash": "Text",
+    "decision-model": "Text",
+}
+EXPOSED_MODEL_TYPES = _env_csv("AGENT_MODEL_TYPES", "Text,Multimodal")
+RESULT_LIMIT = max(1, int(os.getenv("AGENT_MODEL_RESULT_LIMIT", "5")))
+# 排除不支持工具调用的模型（小写匹配）。
+MODELS_EXCLUDE = {
+    name.lower() for name in _env_csv("AGENT_MODELS_EXCLUDE", "qwen-mt-flash,decision-model")
+}
+
 # 静态资源目录候选：环境变量 > 仓库根 frontend/out > 旧内置 static（兜底）。
 STATIC_CANDIDATES = [
     os.getenv("STATIC_DIR"),
@@ -57,4 +87,6 @@ def resolve_static_dir() -> str:
 __all__ = [
     "BACKEND_ROOT", "SRC_ROOT", "REPO_ROOT", "ENV_PATH", "DATA_DIR",
     "SESSION_DB_PATH", "DEFAULT_MODEL", "STATIC_CANDIDATES", "resolve_static_dir",
+    "PREFERRED_MODELS", "MODEL_TYPES", "EXPOSED_MODEL_TYPES", "RESULT_LIMIT",
+    "MODELS_EXCLUDE", "MODEL_BASE_URL", "MODEL_API_KEY",
 ]
