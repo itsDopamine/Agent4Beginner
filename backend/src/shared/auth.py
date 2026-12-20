@@ -81,11 +81,13 @@ def default_account_db_path() -> Path:
 
 
 def default_session_db_paths() -> list[Path]:
-    """两个服务各自的会话库；与 app/genshin 配置保持一致。"""
-    return [
-        BACKEND_ROOT / "src" / "app" / "db" / "personal_chief.db",
-        BACKEND_ROOT / "src" / "genshin" / "db" / "genshin_chat.db",
-    ]
+    """统一会话库（单应用架构）；会话库路径由 shared.config 集中定义。
+
+    保留返回列表是为了兼容 create_auth_router 的 db_paths_provider 接口与测试注入。
+    """
+    from shared.config import SESSION_DB_PATH
+
+    return [Path(SESSION_DB_PATH)]
 
 
 def now_ms() -> int:

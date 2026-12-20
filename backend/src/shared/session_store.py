@@ -374,12 +374,22 @@ class SessionStore:
                     id INTEGER PRIMARY KEY AUTOINCREMENT,
                     user_id TEXT NOT NULL,
                     thread_id TEXT NOT NULL,
+                    agent TEXT NOT NULL DEFAULT 'general',
                     role TEXT NOT NULL,
                     content TEXT NOT NULL,
                     created_at INTEGER NOT NULL
                 )
                 """
             )
+            # 旧库兼容：session_messages 若无 agent 列则补列（默认 general）。
+            sm_columns = {
+                row["name"]
+                for row in con.execute("PRAGMA table_info(session_messages)").fetchall()
+            }
+            if "agent" not in sm_columns:
+                con.execute(
+                    "ALTER TABLE session_messages ADD COLUMN agent TEXT NOT NULL DEFAULT 'general'"
+                )
             con.execute(
                 "CREATE INDEX IF NOT EXISTS idx_session_messages_user_thread "
                 "ON session_messages(user_id, thread_id)"
@@ -387,15 +397,45 @@ class SessionStore:
             con.execute(
                 """
                 CREATE TABLE IF NOT EXISTS thread_summaries (
-                    thread_id TEXT PRIMARY KEY,
+                    thread_id TEXT NOT NULL,
+                    agent TEXT NOT NULL DEFAULT 'general',
                     user_id TEXT NOT NULL,
                     summary TEXT NOT NULL DEFAULT '',
                     covered_count INTEGER NOT NULL DEFAULT 0,
                     model TEXT NOT NULL DEFAULT '',
-                    updated_at INTEGER NOT NULL
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (thread_id, agent)
                 )
                 """
             )
+            # 旧库兼容：thread_summaries 旧主键仅 thread_id，需重建为 (thread_id, agent)。
+            ts_columns = {
+                row["name"]
+                for row in con.execute("PRAGMA table_info(thread_summaries)").fetchall()
+            }
+            if "agent" not in ts_columns:
+                con.execute("ALTER TABLE thread_summaries RENAME TO thread_summaries_old")
+                con.execute(
+                    """
+                    CREATE TABLE thread_summaries (
+                        thread_id TEXT NOT NULL,
+                        agent TEXT NOT NULL DEFAULT 'general',
+                        user_id TEXT NOT NULL,
+                        summary TEXT NOT NULL DEFAULT '',
+                        covered_count INTEGER NOT NULL DEFAULT 0,
+                        model TEXT NOT NULL DEFAULT '',
+                        updated_at INTEGER NOT NULL,
+                        PRIMARY KEY (thread_id, agent)
+                    )
+                    """
+                )
+                con.execute(
+                    "INSERT OR IGNORE INTO thread_summaries "
+                    "(thread_id, agent, user_id, summary, covered_count, model, updated_at) "
+                    "SELECT thread_id, 'general', user_id, summary, covered_count, model, updated_at "
+                    "FROM thread_summaries_old"
+                )
+                con.execute("DROP TABLE thread_summaries_old")
             con.execute(
                 """
                 CREATE TABLE IF NOT EXISTS app_meta (
@@ -479,11 +519,13 @@ class SessionStore:
         thread_id: str,
         text: str,
         now: int | None = None,
+        agent: str = "general",
     ) -> dict[str, Any] | None:
         """记录一条用户消息：建会话/刷新预览，并写入用户消息索引。"""
         normalized = normalize_text(text)
         if not user_id or not thread_id or not normalized:
             return None
+        agent = (agent or "general").strip() or "general"
         ts = now if now is not None else int(time.time() * 1000)
         title = make_title(normalized)
         preview = make_preview(normalized)
@@ -510,10 +552,12 @@ class SessionStore:
                 )
             con.execute(
                 "INSERT INTO session_messages "
-                "(user_id, thread_id, role, content, created_at) VALUES (?, ?, 'user', ?, ?)",
+                "(user_id, thread_id, agent, role, content, created_at) "
+                "VALUES (?, ?, ?, 'user', ?, ?)",
                 (
                     user_id,
                     thread_id,
+                    agent,
                     normalized[:MESSAGE_INDEX_MAX_CHARS],
                     ts,
                 ),
@@ -526,11 +570,13 @@ class SessionStore:
         thread_id: str,
         text: str,
         now: int | None = None,
+        agent: str = "general",
     ) -> bool:
         """记录已完成的助手回答索引；会话不存在或不属于当前用户时返回 False。"""
         normalized = normalize_text(text)
         if not user_id or not thread_id or not normalized:
             return False
+        agent = (agent or "general").strip() or "general"
         ts = now if now is not None else int(time.time() * 1000)
         with self._connect() as con:
             row = con.execute(
@@ -541,10 +587,12 @@ class SessionStore:
                 return False
             con.execute(
                 "INSERT INTO session_messages "
-                "(user_id, thread_id, role, content, created_at) VALUES (?, ?, 'assistant', ?, ?)",
+                "(user_id, thread_id, agent, role, content, created_at) "
+                "VALUES (?, ?, ?, 'assistant', ?, ?)",
                 (
                     user_id,
                     thread_id,
+                    agent,
                     normalized[:MESSAGE_INDEX_MAX_CHARS],
                     ts,
                 ),
@@ -691,10 +739,12 @@ class SessionStore:
                     continue
                 ts = msg.get("timestamp")
                 created_at = int(ts) if isinstance(ts, (int, float)) else now_ms()
+                msg_agent = str(msg.get("agent") or "general").strip() or "general"
                 rows.append(
                     (
                         user_id,
                         thread_id,
+                        msg_agent,
                         role,
                         text[:MESSAGE_INDEX_MAX_CHARS],
                         created_at,
@@ -715,18 +765,22 @@ class SessionStore:
                 )
                 con.executemany(
                     "INSERT INTO session_messages "
-                    "(user_id, thread_id, role, content, created_at) VALUES (?, ?, ?, ?, ?)",
+                    "(user_id, thread_id, agent, role, content, created_at) "
+                    "VALUES (?, ?, ?, ?, ?, ?)",
                     rows,
                 )
                 inserted += len(rows)
         return inserted
 
-    def get_summary(self, user_id: str, thread_id: str) -> dict[str, Any] | None:
+    def get_summary(
+        self, user_id: str, thread_id: str, agent: str = "general"
+    ) -> dict[str, Any] | None:
+        agent = (agent or "general").strip() or "general"
         with self._connect() as con:
             row = con.execute(
                 "SELECT summary, covered_count, model, updated_at FROM thread_summaries "
-                "WHERE thread_id = ? AND user_id = ?",
-                (thread_id, user_id),
+                "WHERE thread_id = ? AND agent = ? AND user_id = ?",
+                (thread_id, agent, user_id),
             ).fetchone()
         if row is None:
             return None
@@ -745,18 +799,20 @@ class SessionStore:
         covered_count: int,
         model: str = "",
         now: int | None = None,
+        agent: str = "general",
     ) -> None:
+        agent = (agent or "general").strip() or "general"
         ts = now if now is not None else now_ms()
         with self._connect() as con:
             con.execute(
                 "INSERT INTO thread_summaries "
-                "(thread_id, user_id, summary, covered_count, model, updated_at) "
-                "VALUES (?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(thread_id) DO UPDATE SET "
+                "(thread_id, agent, user_id, summary, covered_count, model, updated_at) "
+                "VALUES (?, ?, ?, ?, ?, ?, ?) "
+                "ON CONFLICT(thread_id, agent) DO UPDATE SET "
                 "user_id = excluded.user_id, summary = excluded.summary, "
                 "covered_count = excluded.covered_count, model = excluded.model, "
                 "updated_at = excluded.updated_at",
-                (thread_id, user_id, summary, max(0, int(covered_count)), model, ts),
+                (thread_id, agent, user_id, summary, max(0, int(covered_count)), model, ts),
             )
 
 
