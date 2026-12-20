@@ -24,6 +24,7 @@ from domains.genshin.config import (
     SCHEMA_VERSION,
     TOP_K,
 )
+from shared.capabilities.citations import attach_refs
 from shared.common_logger import logger
 from domains.genshin.rag.embeddings import get_embeddings
 from domains.genshin.rag.rerank import rerank
@@ -162,7 +163,11 @@ def _location_for(doc_type: str, page: int) -> str:
 
 
 def retrieve_context(query: str, top_k: int = TOP_K) -> tuple[str, list[dict]]:
-    """返回可直接注入提示词的资料文本，以及结构化的来源列表（含片段）。"""
+    """返回可直接注入提示词的资料文本，以及结构化的来源列表（含片段）。
+
+    正文里的 [n] 与返回来源的 ref 一一对应：先按内容/来源去重、按展示上限截取，
+    再统一分配全局引用编号。这样模型在回答里引用 [n] 时，前端能精确匹配到同一来源。
+    """
     try:
         hits = get_hits(query, top_k)
     except Exception as exc:
@@ -172,15 +177,15 @@ def retrieve_context(query: str, top_k: int = TOP_K) -> tuple[str, list[dict]]:
     if not hits:
         return "知识库中没有相关内容。", []
 
-    blocks: list[str] = []
-    sources: list[dict] = []
+    # 先收集去重后的 "来源条目 + 正文"，去重与截断都发生在分配编号之前，
+    # 保证每条来源都能拿到连续、唯一的 ref，正文编号与来源列表严格对齐。
+    entries: list[tuple[dict, str]] = []
     seen_content: set[str] = set()
     seen_sources: set[tuple] = set()
     for hit in hits:
         content = str(hit.get("content", "")).strip()
         if not content or content in seen_content:
             continue
-        seen_content.add(content)
         source = str(hit.get("source", "未知来源"))
         doc_type = str(hit.get("doc_type", "pdf"))
         page_value = hit.get("page", 0)
@@ -189,13 +194,11 @@ def retrieve_context(query: str, top_k: int = TOP_K) -> tuple[str, list[dict]]:
         except (TypeError, ValueError):
             page = 0
         location = _location_for(doc_type, page)
-        blocks.append(
-            f"【{len(blocks) + 1}】来源：{source}（{location}）\n{content}"
-        )
         chunk_index = hit.get("chunk_index")
         source_key = (source, location, chunk_index)
         if source_key in seen_sources:
             continue
+        seen_content.add(content)
         seen_sources.add(source_key)
         item: dict = {
             "source": source,
@@ -207,11 +210,18 @@ def retrieve_context(query: str, top_k: int = TOP_K) -> tuple[str, list[dict]]:
             item["page"] = page
         if isinstance(chunk_index, int):
             item["chunk_index"] = chunk_index
-        sources.append(item)
+        entries.append((item, content))
 
-    if not blocks:
+    if not entries:
         return "知识库中没有相关内容。", []
-    return "\n\n".join(blocks), sources[:MAX_RETURNED_SOURCES]
+
+    selected = entries[:MAX_RETURNED_SOURCES]
+    sources = attach_refs([item for item, _ in selected])
+    blocks = [
+        f"[{source['ref']}] 来源：{source['source']}（{source['location']}）\n{content}"
+        for source, (_, content) in zip(sources, selected)
+    ]
+    return "\n\n".join(blocks), sources
 
 
 def retrieve(query: str, top_k: int = TOP_K) -> str:

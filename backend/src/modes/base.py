@@ -18,6 +18,7 @@ from typing import Any, AsyncIterator, Callable
 from langchain.agents import create_agent
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
+from shared.capabilities.citations import bind_registry
 from shared.capabilities.context import ContextMiddleware
 from shared.capabilities.middleware import (
     base_middleware,
@@ -92,6 +93,10 @@ def _normalize_source_item(item: Any) -> dict[str, Any] | None:
         value = item.get(key)
         if isinstance(value, (int, float)):
             result[key] = int(value)
+    # ref 是模型引用与前端展示共用的编号，必须随来源一起透传；兼容旧数据缺字段。
+    ref = item.get("ref")
+    if isinstance(ref, int) and ref > 0:
+        result["ref"] = ref
     return result
 
 
@@ -107,8 +112,10 @@ def _sources_from_artifact(artifact: Any) -> list[dict[str, Any]]:
         normalized = _normalize_source_item(item)
         if normalized is None:
             continue
-        key = (
-            normalized.get("source"), normalized.get("location"),
+        # 新数据用 ref 作唯一键（同文档不同片段也应各自保留）；旧数据无 ref 时回退内容键。
+        ref = normalized.get("ref")
+        key: Any = ("ref", ref) if ref is not None else (
+            "content", normalized.get("source"), normalized.get("location"),
             normalized.get("chunk_index"), normalized.get("url"),
         )
         if key in seen:
@@ -191,7 +198,8 @@ class ModeConfig:
     default_error: str = "回答失败，请稍后再试。"
 
     def system_prompt(self) -> str:
-        return build_system_prompt(self.domain_prompt)
+        # 领域段从 prompts/<key>.md 加载；domain_prompt 仅作为显式覆盖（兼容旧用法）。
+        return build_system_prompt(self.domain_prompt, key=self.key)
 
     def build_tools(self) -> list[Any]:
         return merge_tools([web_search], list(self.tools))
@@ -311,7 +319,13 @@ class BaseMode:
         thread_config: dict[str, Any],
         context: Any,
     ) -> AsyncIterator[tuple[str, Any]]:
-        """统一封装 astream(messages,tools) 迭代。"""
+        """统一封装 astream(messages,tools) 迭代。
+
+        每次请求开始时绑定全新的引用编号分配器：本轮所有工具产出的来源共享同一
+        编号空间，编号才不会跨轮次/跨请求串号。ContextVar 随 await 链与 to_thread
+        传到工具内部，工具无需新增参数。
+        """
+        bind_registry()
         iterator = agent.astream(
             {"messages": messages},
             thread_config,

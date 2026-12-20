@@ -10,6 +10,7 @@ from langchain_core.messages import AIMessageChunk
 from modes.base import BaseMode, ModeConfig, StreamState
 from shared.capabilities.middleware import ExtraBodyMiddleware
 from shared.capabilities.models import build_extra_body, map_request_params
+from shared.capabilities.prompts import build_system_prompt
 
 
 class _RuntimeStub:
@@ -83,8 +84,8 @@ class TranslateChunkTests(unittest.TestCase):
                 "total": 5,
                 "shown": 2,
                 "sources": [
-                    {"source": "新闻", "url": "https://example.com/a"},
-                    {"source": "天气", "url": "https://example.com/b"},
+                    {"source": "新闻", "url": "https://example.com/a", "ref": 1},
+                    {"source": "天气", "url": "https://example.com/b", "ref": 2},
                 ],
             }
 
@@ -95,6 +96,8 @@ class TranslateChunkTests(unittest.TestCase):
         payload = end[0][1]
         self.assertEqual(payload["status"], "done")
         self.assertEqual(len(payload["sources"]), 2)
+        # ref 必须随来源透传，前端才能把正文 [n] 精确匹配到来源卡片
+        self.assertEqual([s["ref"] for s in payload["sources"]], [1, 2])
         self.assertEqual(payload["total"], 5)
         self.assertEqual(payload["shown"], 2)
         self.assertIn("返回 5 条结果", payload["summary"])
@@ -121,6 +124,18 @@ class TranslateChunkTests(unittest.TestCase):
             "messages", (_ai_chunk("正文", msg_id="c1"), {}), state
         )
         self.assertNotIn("thinking", [name for name, _ in events])
+
+
+class CitationPromptTests(unittest.TestCase):
+    def test_base_prompt_requires_bracketed_citations(self):
+        prompt = build_system_prompt()
+        self.assertIn("[编号]", prompt)
+        self.assertIn("真实出现的编号", prompt)
+        self.assertIn("不要编造编号", prompt)
+
+    def test_domain_prompt_is_appended(self):
+        prompt = build_system_prompt("领域段落")
+        self.assertTrue(prompt.endswith("领域段落"))
 
 
 class ExtraBodyTests(unittest.TestCase):
