@@ -174,8 +174,8 @@ cd ../backend && uv run python -m uvicorn server:app --port 8001
 | 方法 | 路径 | 说明 |
 | --- | --- | --- |
 | GET | `/api/v1/models` | 可选模型与百炼剩余额度（实时查询，约 4~5 秒） |
-| POST | `/api/v1/chat/stream` | 通用/私厨流式对话，返回纯文本分片（请求体：`message`、`image_url?`、`thread_id`、`agent?`、`model?`、`regenerate?`） |
-| POST | `/api/v1/chat/stream/events` | 考据模式结构化 SSE（`thinking` / `text` / `tool_start` / `tool_end` / `usage` / `done` / `error`） |
+| POST | `/api/v1/chat/stream` | 对话流式接口（兼容旧客户端，模式按 `stream_kind` 决定返回形态） |
+| POST | `/api/v1/chat/stream/events` | 结构化 SSE（`thinking` / `text` / `tool_start` / `tool_end` / `usage` / `done` / `error`），三种模式统一使用。请求体：`message`、`thread_id`、`agent?`、`model?`、`image_url?`、`regenerate?`、`enable_thinking?` |
 | GET | `/api/v1/chat/sessions` | 历史会话列表（跨模式，按 agent 标签区分消息） |
 | PATCH | `/api/v1/chat/sessions/{thread_id}` | 重命名会话 |
 | DELETE | `/api/v1/chat/sessions/{thread_id}` | 删除会话及其 checkpoint |
@@ -202,7 +202,7 @@ PYTHONPATH=src uv run python -m domains.lore.rag.ingest             # 解析并�
 PYTHONPATH=src uv run python -m domains.lore.rag.evaluate           # 检索评估
 ```
 
-前端在 `frontend/src/config/agents.ts` 中配置各模式文案；考据会话会展示考据过程面板（思考、工具调用与来源）和回答的 token 用量。知识库缺素材时仍可启动服务，但检索会为空，先看 `/api/v1/rag/status` 与入库日志。设计说明见 `idoc/原神世界观Agent-架构设计.md`（历史方案，个别旧接口已演进，以本文接口表与代码路由为准）。
+前端在 `frontend/src/config/agents.ts` 中配置各模式文案；会话会展示考据过程面板（思考、工具调用与来源）和回答的 token 用量。输入区提供「深度思考」开关（默认开启，选择持久化到本地），关闭后模型直接作答、不再先推理；这是请求级参数，与"是否展示思考过程"是两件事。供应商参数映射集中在后端 `shared/capabilities/models.py` 的 `map_request_params()`，更换模型网关只需改这一处。知识库缺素材时仍可启动服务，但检索会为空，先看 `/api/v1/rag/status` 与入库日志。设计说明见 `idoc/原神世界观Agent-架构设计.md`（历史方案，个别旧接口已演进，以本文接口表与代码路由为准）。
 
 ### 前端接口地址
 

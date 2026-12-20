@@ -25,8 +25,9 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 | --- | --- | --- | --- |
 | 提示词分层 | `shared/capabilities/prompts.py` | 抽象+默认 | `BASE_PROMPT`（通用条款）+ `domain_prompt`（领域段）。改通用条款须同步本表。 |
 | 工具注册/合并 | `shared/capabilities/tools.py` | 抽象+默认 | `merge_tools` 按名去重；`web_search` 是默认基础工具，可替换。新增基础工具改这里并登记。 |
-| 中间件注册/合并 | `shared/capabilities/middleware.py` | 抽象+默认 | `base_middleware`（时间戳）+ `optional_limit_middleware`（限流，env 开关）；`merge_middleware` 按 name 去重保序。 |
+| 中间件注册/合并 | `shared/capabilities/middleware.py` | 抽象+默认 | `base_middleware`（时间戳 + `ExtraBodyMiddleware` 请求级参数注入）+ `optional_limit_middleware`（限流，env 开关）；`merge_middleware` 按 name 去重保序。 |
 | 模型工厂 | `shared/capabilities/models.py` | 抽象+默认 | `simple_model_factory` / `reasoning_model_factory`（思考字段兼容）。模式可注入自定义工厂。 |
+| 请求级模型参数 | `shared/capabilities/models.py` | 抽象+默认 | `build_extra_body(**params)` 通用组装（None 省略）；`map_request_params()` 是**供应商适配层**，把应用层开关（如深度思考）映射到当前网关扩展字段。换网关只改这一个函数。 |
 | 上下文组装 | `shared/capabilities/context.py` | 抽象+默认 | `ContextMiddleware`：共享近期 N 轮 + 只注入当前模式摘要。摘要键 `(user_id,thread_id,agent)`。 |
 | 会话存储 | `shared/session_store.py` | 共享底座 | 消息/摘要带 `agent` 维度；`thread_summaries` 主键 `(thread_id,agent)`。 |
 | 统一编排 | `shared/orchestrator.py` | 共享底座 | 按 `(model,mode)` 缓存 agent、按 `stream_kind` 分发流式；模板方法 `stream()`。 |
@@ -45,7 +46,11 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 
 命名约定：模式 key 按游戏命名（当前仅 `genshin`），便于以后新增其他游戏 agent 时并列扩展；工具名 `retrieve_lore`、collection `genshin_lore`、环境变量 `GENSHIN_*` 保持不变。
 
-思考增量、token 用量、工具调用与来源的**流式翻译**与**历史回放**同属基础能力：`modes/base.py` 的 `translate_chunk` 统一把一次 astream 产出翻译为 `thinking / text / tool_start / tool_end / usage` 事件，`get_messages` 统一从 checkpoint 还原这些字段；所有模式默认走 `events` 流并共用这套翻译，模式只声明差异。`stream_kind` 保留 `text` 仅作兼容（裸文本流会过滤掉非 text 事件）。领域 heavy 资产（RAG 检索、来源标注的领域逻辑）落在 `domains/genshin/`，由 `modes/genshin.py` 调用；考据模式仅保留 regen 重置、取消清理、超时等专属编排，事件翻译复用基类。上下文裁剪已泛化进基础层 `shared/capabilities/context.py`（共享近期 + 只注入当前模式摘要）。`domains/chef/` 收纳图片上传，`domains/genshin/config.py` 收纳考据专用配置，二者都不是应用入口也不是编排。
+思考增量、token 用量、工具调用与来源的**流式翻译**与**历史回放**同属基础能力：`modes/base.py` 的 `translate_chunk` 统一把一次 astream 产出翻译为 `thinking / text / tool_start / tool_end / usage` 事件，`get_messages` 统一从 checkpoint 还原这些字段；所有模式默认走 `events` 流并共用这套翻译，模式只声明差异。`stream_kind` 保留 `text` 仅作兼容（裸文本流会过滤掉非 text 事件）。
+
+**深度思考开关是与"展示思考过程"不同的基础能力**：前者是请求级参数，由前端开关经 `ChatRequest.enable_thinking` 传入，编排层用 `map_request_params()` 映射成网关扩展字段放进 context，`ExtraBodyMiddleware` 在每次模型调用前经 `model_settings` 重新 bind —— 同一 agent 可逐请求开/关，无需按开关重建或缓存多份模型；后者只是把网关返回的 `reasoning_content` 透传展示，取决于模型自身是否默认思考。开关语义（应用层 `enable_thinking`）与网关参数名解耦：**换模型网关只改 `map_request_params()` 一处**，编排、中间件、前端都不动。
+
+领域 heavy 资产（RAG 检索、来源标注的领域逻辑）落在 `domains/genshin/`，由 `modes/genshin.py` 调用；考据模式仅保留 regen 重置、取消清理、超时等专属编排，事件翻译复用基类。上下文裁剪已泛化进基础层 `shared/capabilities/context.py`（共享近期 + 只注入当前模式摘要）。`domains/chef/` 收纳图片上传，`domains/genshin/config.py` 收纳考据专用配置，二者都不是应用入口也不是编排。
 
 ## 4. 演进记录
 
@@ -55,6 +60,7 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 - 2026-12-20：目录重组——删除旧 `app/`、`genshin/` 双服务骨架；领域资产迁入 `domains/{chef,lore}`；运行时数据统一到 `src/data/`（sessions.db + lore/ + legacy/）；考据模式改用共享 ContextMiddleware（摘要键含 agent，早期历史按 agent 过滤）。旧运行时测试待按新结构补写。
 - 2026-12-20：历史消息还原下沉为通用能力——思考/工具步骤/来源/token 用量统一由 `BaseMode.get_messages` 解析，删除 `LoreMode.get_messages` 覆写；修复中间工具调用后过早清空 `step_map` 导致历史来源丢失的问题。影响模式：全部。
 - 2026-12-20：模式 key `lore` 全量改名为 `genshin`（含 `modes/`、`domains/`、前端 `AgentKey` 与历史消息的 agent 标签）；理由：按游戏命名便于并列扩展其他游戏 agent。工具名 `retrieve_lore`、collection、环境变量不变。影响模式：考据模式。
+- 2026-12-20：新增用户自主的深度思考开关（应用层 `enable_thinking`）—— 经 context + `ExtraBodyMiddleware` 在每次模型调用前注入 `extra_body`，同一 agent 逐请求切换、不重建；供应商参数映射集中在 `map_request_params()`，换网关只改一处。前端开关持久化到 localStorage。影响模式：全部。
 
 ## 5. 已知限制
 
