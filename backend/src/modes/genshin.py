@@ -13,7 +13,7 @@ from dataclasses import dataclass, replace
 from typing import Any, AsyncIterator
 
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, RemoveMessage
+from langchain_core.messages import AIMessage, HumanMessage, RemoveMessage
 from langchain_core.tools import tool
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
@@ -31,15 +31,12 @@ from modes.base import (
     STREAM_EVENTS,
     BaseMode,
     ModeConfig,
-    _sum_usage,
-    _summarize_tool_result,
-    _tool_output_text,
-    _usage_from_metadata,
+    StreamState,
 )
 from shared.capabilities.models import reasoning_model_factory
-from shared.capabilities.tools import _clip_tool_output, normalize_web_sources
+from shared.capabilities.tools import _clip_tool_output
 from shared.schemas import ChatRequest
-from shared.text import content_to_text, extract_query, extract_reasoning
+from shared.text import content_to_text
 
 # ---- 考据专用 RAG 工具（领域新增，不进基础层） ----
 @tool(
@@ -104,7 +101,6 @@ GENSHIN_CONFIG: ModeConfig = replace(
     stream_kind=STREAM_EVENTS,
     enable_context=True,  # 共享近期 + 只注入当前模式摘要（基类 ContextMiddleware）
     context_schema=ChatContext,
-    use_reasoning_middleware=True,
     default_error="考据失败，请稍后再试。",
 )
 
@@ -116,14 +112,10 @@ class GenshinMode(BaseMode):
         return ChatContext(user_id=user_id, agent="genshin")
 
     async def stream(self, request: ChatRequest, user_id: str) -> AsyncIterator[tuple[str, Any]]:
+        """考据专属编排（regen 重置、取消清理、超时），事件翻译复用基类 translate_chunk。"""
         started_at = time.perf_counter()
         agent = None
-        answer_parts: list[str] = []
-        pending_tools: dict[str, dict[str, Any]] = {}
-        usage_by_call: dict[str, dict[str, int]] = {}
-        call_started: dict[str, float] = {}
-        call_seq = 0
-        tool_count = 0
+        state = StreamState()
         try:
             agent = await self.get_agent(request.model)
             thread_config = self.build_config(request.thread_id, user_id)
@@ -137,50 +129,12 @@ class GenshinMode(BaseMode):
                     return
                 messages = self.build_messages(prompt, None, agent="genshin")
             async for mode, data in self.invoke(agent, messages, thread_config, self.build_context(user_id)):
-                if mode == "messages":
-                    chunk, _meta = data
-                    if not isinstance(chunk, (AIMessageChunk, AIMessage)):
-                        continue
-                    call_key = str(getattr(chunk, "id", "") or f"call_{call_seq}")
-                    call_started.setdefault(call_key, time.perf_counter())
-                    usage = _usage_from_metadata(getattr(chunk, "usage_metadata", None))
-                    if usage:
-                        usage_by_call[call_key] = usage
-                        total = _sum_usage(list(usage_by_call.values()))
-                        total["calls"] = len(usage_by_call)
-                        yield ("usage", total)
-                    reasoning = extract_reasoning(chunk)
-                    if reasoning:
-                        yield ("thinking", {"delta": reasoning})
-                    text = content_to_text(chunk.content, join_sep="")
-                    if text:
-                        answer_parts.append(text)
-                        yield ("text", {"delta": text})
-                elif mode == "tools":
-                    event_name = data.get("event")
-                    if event_name == "tool-started":
-                        call_seq += 1
-                        tool_count += 1
-                        call_id = str(data.get("tool_call_id") or "")
-                        tool_name = str(data.get("tool_name") or "")
-                        pending_tools[call_id] = {"name": tool_name, "started": time.perf_counter()}
-                        yield ("tool_start", {"id": call_id, "name": tool_name, "query": extract_query(data.get("input"))})
-                    elif event_name in ("tool-finished", "tool-error"):
-                        call_id = str(data.get("tool_call_id") or "")
-                        pending = pending_tools.pop(call_id, {})
-                        output = data.get("output")
-                        tool_name = str(getattr(output, "name", None) or pending.get("name") or "")
-                        started = pending.get("started")
-                        duration_ms = int((time.perf_counter() - started) * 1000) if started else 0
-                        if event_name == "tool-error":
-                            result = {"status": "error", "summary": f"工具执行失败：{str(data.get('message') or '')[:120]}", "sources": []}
-                        else:
-                            result = _summarize_tool_result(tool_name, _tool_output_text(output), artifact=getattr(output, "artifact", None))
-                        yield ("tool_end", {"id": call_id, "name": tool_name, "status": result["status"], "duration_ms": duration_ms, "summary": result["summary"], "sources": result["sources"]})
-            answer_text = "".join(answer_parts).strip()
+                for event, payload in self.translate_chunk(mode, data, state):
+                    yield (event, payload)
+            answer_text = "".join(state.answer_parts).strip()
             if answer_text:
                 await asyncio.to_thread(self.runtime.session_store.record_answer, user_id, request.thread_id, answer_text, None, "genshin")
-            logger.info("考据回答完成: thread=%s 工具=%s 耗时=%.2fs", request.thread_id, tool_count, time.perf_counter() - started_at)
+            logger.info("考据回答完成: thread=%s 工具=%s 耗时=%.2fs", request.thread_id, state.call_seq, time.perf_counter() - started_at)
             yield ("done", {"thread_id": request.thread_id})
         except asyncio.CancelledError:
             if agent is not None:

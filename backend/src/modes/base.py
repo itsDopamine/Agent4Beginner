@@ -11,6 +11,7 @@ from __future__ import annotations
 
 import asyncio
 import re
+import time
 import uuid
 from dataclasses import dataclass, field
 from typing import Any, AsyncIterator, Callable
@@ -24,7 +25,7 @@ from shared.capabilities.middleware import (
     merge_middleware,
     optional_limit_middleware,
 )
-from shared.capabilities.models import ModelFactory, simple_model_factory
+from shared.capabilities.models import ModelFactory, reasoning_model_factory, simple_model_factory
 from shared.capabilities.prompts import build_system_prompt
 from shared.capabilities.tools import merge_tools, web_search
 from shared.common_logger import logger
@@ -179,13 +180,14 @@ class ModeConfig:
     domain_prompt: str = ""
     tools: tuple[Any, ...] = ()          # 额外工具；基础 web_search 自动并入
     extra_middleware: tuple[Any, ...] = ()  # 额外中间件（工厂：() -> list）
-    model_factory: ModelFactory = simple_model_factory
-    stream_kind: str = STREAM_TEXT
+    # 默认用保留思考字段的模型工厂：思考/用量属于基础能力，所有模式都该拿到
+    model_factory: ModelFactory = reasoning_model_factory(stream_usage=True)
+    # 默认结构化事件流：思考/工具/来源/用量对所有模式统一产出
+    stream_kind: str = STREAM_EVENTS
     enable_image: bool = False
     enable_context: bool = False         # 是否启用共享近期+各自摘要中间件
     context_schema: type | None = None
     default_error: str = "回答失败，请稍后再试。"
-    use_reasoning_middleware: bool = False  # 是否把思考增量作为 thinking 事件输出
 
     def system_prompt(self) -> str:
         return build_system_prompt(self.domain_prompt)
@@ -196,6 +198,20 @@ class ModeConfig:
 
 # 基础默认配置：通用模式直接采用；专用模式用 replace 声明差异。
 BASE_MODE_CONFIG = ModeConfig(key="general", title="通用助手")
+
+
+@dataclass
+class StreamState:
+    """一次流式回答的翻译状态：用量累计、工具计时与正文分片。
+
+    从 BaseMode.translate_chunk 抽出，便于基类与覆写 stream 的模式共用同一套翻译。
+    """
+
+    answer_parts: list[str] = field(default_factory=list)
+    usage_by_call: dict[str, dict[str, int]] = field(default_factory=dict)
+    call_started: dict[str, float] = field(default_factory=dict)
+    pending_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
+    call_seq: int = 0
 
 
 class BaseMode:
@@ -298,22 +314,90 @@ class BaseMode:
                 break
             yield mode, data
 
+    def translate_chunk(
+        self, mode: str, data: Any, state: "StreamState"
+    ) -> list[tuple[str, Any]]:
+        """把一次 astream 产出翻译为对外事件（基础能力）。
+
+        思考增量、token 用量、工具调用与来源对所有模式一视同仁：
+        模型返回了就翻译、就下发。裸文本流会过滤掉非 text 事件，
+        结构化事件流则原样透传。各模式无需重复实现这段翻译。
+        """
+        events: list[tuple[str, Any]] = []
+        if mode == "messages":
+            chunk, _metadata = data
+            if not isinstance(chunk, (AIMessage, AIMessageChunk)):
+                return events
+            call_key = str(getattr(chunk, "id", "") or f"call_{state.call_seq}")
+            state.call_started.setdefault(call_key, time.perf_counter())
+            usage = _usage_from_metadata(getattr(chunk, "usage_metadata", None))
+            if usage:
+                state.usage_by_call[call_key] = usage
+                total = _sum_usage(list(state.usage_by_call.values()))
+                total["calls"] = len(state.usage_by_call)
+                events.append(("usage", total))
+            reasoning = extract_reasoning(chunk)
+            if reasoning:
+                events.append(("thinking", {"delta": reasoning}))
+            text = content_to_text(chunk.content, join_sep="")
+            if text:
+                state.answer_parts.append(text)
+                events.append(("text", {"delta": text}))
+        elif mode == "tools":
+            event_name = data.get("event")
+            if event_name == "tool-started":
+                state.call_seq += 1
+                call_id = str(data.get("tool_call_id") or "")
+                tool_name = str(data.get("tool_name") or "")
+                state.pending_tools[call_id] = {
+                    "name": tool_name, "started": time.perf_counter()
+                }
+                events.append(("tool_start", {
+                    "id": call_id, "name": tool_name,
+                    "query": extract_query(data.get("input")),
+                }))
+            elif event_name in ("tool-finished", "tool-error"):
+                call_id = str(data.get("tool_call_id") or "")
+                pending = state.pending_tools.pop(call_id, {})
+                output = data.get("output")
+                tool_name = str(getattr(output, "name", None) or pending.get("name") or "")
+                started = pending.get("started")
+                duration_ms = int((time.perf_counter() - started) * 1000) if started else 0
+                if event_name == "tool-error":
+                    result = {
+                        "status": "error",
+                        "summary": f"工具执行失败：{str(data.get('message') or '')[:120]}",
+                        "sources": [],
+                    }
+                else:
+                    result = _summarize_tool_result(
+                        tool_name, _tool_output_text(output),
+                        artifact=getattr(output, "artifact", None),
+                    )
+                events.append(("tool_end", {
+                    "id": call_id, "name": tool_name, "status": result["status"],
+                    "duration_ms": duration_ms, "summary": result["summary"],
+                    "sources": result["sources"],
+                }))
+        return events
+
     def translate(self, mode: str, data: Any) -> list[tuple[str, Any]]:
-        """把 (mode,data) 翻译为对外事件。基类默认只产 text（裸文本流）。"""
-        if mode != "messages":
-            return []
+        """兼容旧签名：无状态地翻译单块，只产 text。新代码走 translate_chunk。"""
         chunk, _metadata = data
-        if not isinstance(chunk, (AIMessage, AIMessageChunk)):
+        if mode != "messages" or not isinstance(chunk, (AIMessage, AIMessageChunk)):
             return []
         text = content_to_text(chunk.content, join_sep="")
-        if not text:
-            return []
-        return [("text", {"delta": text})]
+        return [("text", {"delta": text})] if text else []
 
     async def stream(self, request: ChatRequest, user_id: str) -> AsyncIterator[tuple[str, Any]]:
-        """模板方法：prepare → invoke → translate → finalize。可整体覆写。"""
+        """模板方法：prepare → invoke → translate → finalize。
+
+        所有模式统一走完整事件流翻译（思考/工具/来源/用量），由 stream_kind
+        决定对外形态：text 只透传正文，events 透传全部事件。
+        """
         agent = None
-        answer_parts: list[str] = []
+        state = StreamState()
+        started_at = time.perf_counter()
         try:
             agent = await self.get_agent(request.model)
             prompt = (request.message or "").strip()
@@ -326,16 +410,19 @@ class BaseMode:
             thread_config = self.build_config(request.thread_id, user_id)
             context = self.build_context(user_id)
             async for mode, data in self.invoke(agent, messages, thread_config, context):
-                for event, payload in self.translate(mode, data):
-                    if event == "text":
-                        answer_parts.append(payload.get("delta", ""))
+                for event, payload in self.translate_chunk(mode, data, state):
                     yield (event, payload)
-            answer_text = "".join(answer_parts).strip()
+            answer_text = "".join(state.answer_parts).strip()
             if answer_text:
                 await asyncio.to_thread(
                     self.runtime.session_store.record_answer,
                     user_id, request.thread_id, answer_text, None, self.config.key,
                 )
+            logger.info(
+                "%s 回答完成: thread=%s 工具=%s 耗时=%.2fs",
+                self.config.key, request.thread_id, state.call_seq,
+                time.perf_counter() - started_at,
+            )
             yield ("done", {"thread_id": request.thread_id})
         except asyncio.CancelledError:
             raise
