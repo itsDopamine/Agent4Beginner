@@ -4,6 +4,7 @@
  * - 所有模式请求同一个后端（默认 http://<当前页面主机>:8001，同源部署走相对路径）。
  * - 默认 general（通用助手）；用户可在输入框的模式选择器里手动切到 chef / genshin。
  * - 新增模式只需在后端 modes/registry.py 注册、这里加一项、types/chat.ts 的 AgentKey 加字面量。
+ * - 所有模式专属文案集中在此；通用组件通过 config 读取，禁止在组件里写死模式名。
  */
 import type {AgentConfig, AgentKey} from "@/types/chat";
 
@@ -44,6 +45,8 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
         conversationLabel: "这段对话",
         newChatLabel: "新的对话",
         typingLabel: "正在思考…",
+        processTitle: "执行过程",
+        processRunningTitle: "正在执行…",
         defaultMessage: "你好，简单介绍一下你自己？",
     },
     chef: {
@@ -66,6 +69,10 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
         conversationLabel: "这一餐",
         newChatLabel: "新的一餐",
         typingLabel: "正在翻菜谱…",
+        processTitle: "处理过程",
+        processRunningTitle: "正在处理…",
+        imageAlt: "食材照片",
+        uploadFallbackText: "上传了一张食材图片",
         defaultMessage: "这是我冰箱里的食物，帮我看看能做什么佳肴？",
     },
     genshin: {
@@ -87,6 +94,14 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
         conversationLabel: "这段考据",
         newChatLabel: "新的问题",
         typingLabel: "正在翻阅史料…",
+        processTitle: "考据过程",
+        processRunningTitle: "正在考据…",
+        notice: {
+            prefix: "本地资料库已连接 · ",
+            highlight: "至冬史料 / 设定集",
+            suffix: "· 回答将标注来源",
+        },
+        imageAlt: "附件图片",
         defaultMessage: "根据资料库，至冬愚人众的女皇是谁？",
     },
 };
@@ -95,3 +110,10 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
 export const AGENT_ORDER: AgentKey[] = ["general", "chef", "genshin"];
 
 export const DEFAULT_AGENT: AgentKey = "general";
+
+// AgentKey 运行时校验的单一事实源：新增模式只改 AGENTS，这里与归一化逻辑自动跟随。
+const AGENT_KEY_SET = new Set<string>(Object.keys(AGENTS));
+
+export function isAgentKey(value: unknown): value is AgentKey {
+    return typeof value === "string" && AGENT_KEY_SET.has(value);
+}
