@@ -23,9 +23,10 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from shared.common_logger import logger
 from shared.text import content_to_text
 
-# 来源标注行：匹配形如「【3】来源：文件名 p.12」的引用行，用于压缩历史时保留引用。
-# 只约定"方括号序号 + 来源字样"这一通用结构，不绑定具体工具或模式。
-_SOURCE_HEADER_RE = re.compile(r"^【\d+】\s*来源[:：].+$", re.MULTILINE)
+# 来源标注行：匹配形如「[3] 来源：文件名（p.12）」或旧格式「【3】来源：文件名 p.12」，
+# 用于压缩历史工具结果时保留引用行。只约定"方括号序号 + 来源字样"这一通用结构，
+# 不绑定具体工具或模式；[n] 与来源 ref 是同一编号体系（见 citations.py）。
+_SOURCE_HEADER_RE = re.compile(r"^(?:【\d+】|\[\d+\])\s*来源[:：].+$", re.MULTILINE)
 _FAILURE_TTL_SECONDS = 600
 
 

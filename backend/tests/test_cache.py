@@ -6,6 +6,7 @@ import unittest
 from unittest import mock
 
 from shared.cache import TTLCache
+from shared.capabilities.citations import bind_registry
 
 
 class FakeClock:
@@ -245,6 +246,8 @@ class RetrieveContextTests(unittest.TestCase):
         self.patch = mock.patch.object(rt, "get_hits")
         self.fake_get_hits = self.patch.start()
         self.addCleanup(self.patch.stop)
+        # 运行时由 invoke 每次请求绑定；单测里显式绑定，保证 ref 从 1 开始
+        bind_registry()
 
     def test_sources_include_snippet_and_dedupe(self):
         long_text = "很长的内容 " * 60
@@ -255,9 +258,13 @@ class RetrieveContextTests(unittest.TestCase):
             {"content": "正文三", "source": "a.pdf", "doc_type": "pdf", "page": 12, "chunk_index": 4},
         ]
         text, sources = self.rt.retrieve_context("问题")
-        self.assertIn("【1】来源：a.pdf（p.12）", text)
+        self.assertIn("[1] 来源：a.pdf（p.12）", text)
         self.assertIn("正文三", text)
         self.assertEqual(len(sources), 3)
+        # 正文 [n] 与来源 ref 一一对应（去重后同文档不同片段各自独立编号）
+        self.assertEqual([s["ref"] for s in sources], [1, 2, 3])
+        for source in sources:
+            self.assertIn(f"[{source['ref']}] 来源：{source['source']}", text)
         first = sources[0]
         self.assertEqual(first["source"], "a.pdf")
         self.assertEqual(first["location"], "p.12")

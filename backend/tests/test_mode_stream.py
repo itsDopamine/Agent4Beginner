@@ -83,8 +83,8 @@ class TranslateChunkTests(unittest.TestCase):
                 "total": 5,
                 "shown": 2,
                 "sources": [
-                    {"source": "新闻", "url": "https://example.com/a"},
-                    {"source": "天气", "url": "https://example.com/b"},
+                    {"source": "新闻", "url": "https://example.com/a", "ref": 1},
+                    {"source": "天气", "url": "https://example.com/b", "ref": 2},
                 ],
             }
 
@@ -95,6 +95,8 @@ class TranslateChunkTests(unittest.TestCase):
         payload = end[0][1]
         self.assertEqual(payload["status"], "done")
         self.assertEqual(len(payload["sources"]), 2)
+        # ref 必须随来源透传，前端才能把正文 [n] 精确匹配到来源卡片
+        self.assertEqual([s["ref"] for s in payload["sources"]], [1, 2])
         self.assertEqual(payload["total"], 5)
         self.assertEqual(payload["shown"], 2)
         self.assertIn("返回 5 条结果", payload["summary"])

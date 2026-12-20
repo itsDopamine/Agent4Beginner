@@ -15,6 +15,7 @@ from typing import Any, Iterable
 import httpx
 from langchain_core.tools import BaseTool, tool
 
+from shared.capabilities.citations import attach_refs, format_catalog
 from shared.text import clean_snippet, content_to_text
 
 DEFAULT_SEARCH_URL = "https://uapis.cn/api/v1/search/aggregate"
@@ -110,16 +111,17 @@ async def web_search(query: str) -> tuple[str, dict[str, Any]]:
         return f"搜索失败：{data['error']}", {
             "sources": [], "status": "error", "summary": f"搜索失败：{data['error']}"[:120]
         }
-    sources = normalize_web_sources(data.get("results"))
+    sources = attach_refs(normalize_web_sources(data.get("results")))
     try:
         total = int(data.get("total_results") or 0)
     except (TypeError, ValueError):
         total = 0
-    text = (
-        f"搜索 {data.get('query', query)}："
-        f"结果总数 {total}"
-        f"结果: {data.get('results', '')}"
-    )
+    # 正文给模型看：每条来源带唯一 [n] 编号，模型据此在回答里引用；
+    # 不再把原始 JSON 结果整段塞入，避免模型引用到编号之外的字符串。
+    catalog = format_catalog(sources)
+    text = f"搜索「{data.get('query', query)}」：结果总数 {total}"
+    if catalog:
+        text += f"\n以下是可引用的来源（回答中用 [编号] 标注你实际引用的来源）：\n{catalog}"
     # 工具自描述摘要与计数：基类透传即可，不再用正则去反解上面的正文文案。
     summary = f"网络搜索返回 {total} 条结果" if total else "网络搜索已完成"
     return (
