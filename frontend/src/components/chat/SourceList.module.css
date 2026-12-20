@@ -7,15 +7,14 @@
   display: flex;
   flex-wrap: wrap;
   gap: 5px;
-  max-height: 220px;
-  overflow-y: auto;
-  scrollbar-width: thin;
 }
 
 .source-list--popover {
   margin: 0;
-  max-height: 200px;
-  overflow-y: auto;
-  padding-right: 2px;
-  scrollbar-width: thin;
+}
+
+/* 考据回答下方的常驻来源卡片行 */
+.source-list--strip {
+  margin: 0;
+  gap: 8px;
 }

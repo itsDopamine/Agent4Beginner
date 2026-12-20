@@ -13,15 +13,59 @@
   color: var(--ink-soft);
 }
 
+/* 常驻卡片：序号徽标 + 名称·位置，对应稿子 .source */
+.source-item--card {
+  gap: 6px;
+  padding: 6px 10px;
+  border-radius: 10px;
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.source-item__index {
+  flex: none;
+  width: 16px;
+  height: 16px;
+  display: grid;
+  place-items: center;
+  border-radius: 5px;
+  background: var(--accent-soft);
+  color: var(--accent-strong);
+  font-size: 9px;
+  font-weight: 700;
+  line-height: 1;
+}
+
+.source-item--card.source-item--expandable {
+  border-radius: 10px;
+  background: var(--surface);
+}
+
 .source-item__name {
-  max-width: 220px;
+  min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
 }
 
+/* 可展开卡片占满整行，标题用满可用宽度，不再定死 220px */
+.source-item--expandable .source-item__name {
+  flex: 1 1 auto;
+  max-width: none;
+}
+
+/* strip 里多个卡片同行，单独限制标题宽度避免撑破 */
+.source-item--card:not(.source-item--expandable) .source-item__name {
+  max-width: 220px;
+}
+
 .source-item__location {
-  flex: none;
+  flex: 0 1 auto;
+  min-width: 0;
+  max-width: 240px;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
   font-weight: 600;
   color: var(--accent);
 }
@@ -57,12 +101,6 @@
   display: none;
 }
 
-.source-item__expand-hint {
-  flex: none;
-  color: var(--ink-faint);
-  font-size: 10px;
-}
-
 .source-item__chevron {
   flex: none;
   margin-left: auto;
@@ -79,7 +117,7 @@
 }
 
 .source-item__snippet {
-  margin: 0 0 6px;
+  margin: 0;
   font-size: 11px;
   line-height: 1.65;
   color: var(--ink-soft);
@@ -87,6 +125,7 @@
 }
 
 .source-item__link {
+  flex: none;
   display: inline-flex;
   align-items: center;
   gap: 3px;
@@ -107,7 +146,7 @@
 }
 
 @media (max-width: 560px) {
-  .source-item__name {
+  .source-item--card:not(.source-item--expandable) .source-item__name {
     max-width: 150px;
   }
 }

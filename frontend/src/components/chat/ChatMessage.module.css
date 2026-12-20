@@ -17,10 +17,10 @@
   margin-top: 2px;
   display: grid;
   place-items: center;
-  border: 1px solid color-mix(in oklch, var(--accent) 18%, var(--line));
   border-radius: 10px;
-  background: color-mix(in oklch, var(--accent) 10%, var(--surface));
-  color: var(--accent);
+  background: linear-gradient(145deg, oklch(0.66 0.16 262), oklch(0.46 0.16 268));
+  color: #fff;
+  box-shadow: 0 6px 16px -8px oklch(0.55 0.18 265 / 0.7);
 }
 
 .message__content {
@@ -44,11 +44,18 @@
 }
 
 .message--user .message__bubble {
-  padding: 10px 15px;
-  border: 1px solid color-mix(in oklch, var(--accent) 20%, var(--line));
+  position: relative;
+  padding: 11px 16px;
+  border: 1px solid color-mix(in oklch, var(--accent) 24%, var(--line));
   border-radius: 16px 16px 4px 16px;
-  background: color-mix(in oklch, var(--accent) 10%, var(--surface));
-  box-shadow: var(--shadow-sm);
+  background: linear-gradient(
+    135deg,
+    color-mix(in oklch, var(--accent) 12%, var(--surface)),
+    color-mix(in oklch, var(--accent) 5%, var(--surface))
+  );
+  box-shadow:
+    0 2px 4px rgb(var(--shadow-rgb) / 0.04),
+    0 12px 24px -18px rgb(var(--shadow-rgb) / 0.3);
 }
 
 .message__text {
@@ -122,37 +129,8 @@
   line-height: 1.7;
 }
 
-.sources-toggle {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
-  padding: 1px 8px;
-  border: 1px solid var(--line);
-  border-radius: 999px;
-  background: transparent;
-  color: var(--ink-faint);
-  font-size: 10.5px;
-  line-height: 1.7;
-  cursor: pointer;
-  transition:
-  color var(--duration-fast) ease,
-  border-color var(--duration-fast) ease,
-  background var(--duration-fast) ease;
-}
-
-.sources-toggle:hover, .sources-toggle.is-open {
-  color: var(--accent);
-  border-color: color-mix(in oklch, var(--accent) 32%, var(--line));
-  background: color-mix(in oklch, var(--accent-soft) 60%, transparent);
-}
-
-.sources-popover {
-  margin-top: 6px;
-  padding: 8px 10px;
-  border: 1px solid var(--line);
-  border-radius: 12px;
-  background: color-mix(in oklch, var(--surface) 78%, transparent);
-  box-shadow: var(--shadow-sm);
+.sources-strip {
+  margin-top: 12px;
 }
 
 .message__actions {
@@ -196,6 +174,14 @@
   display: block;
   margin: 0 0 5px;
   font-size: 12px;
+  color: var(--ink-faint);
+}
+
+/* 助手正文上方的模式名标签（对应稿子 .ai-label） */
+.agent-label {
+  margin: 0 0 5px;
+  font-size: 11px;
+  line-height: 1.4;
   color: var(--ink-faint);
 }
 

@@ -2,17 +2,11 @@
 
 /**
  * 聊天消息组件：用户消息右对齐，助手消息直接排版在画布上。
- * 助手消息底部提供复制/重新生成操作，元信息区提供克制的「来源 N」入口。
+ * 助手消息底部常驻展示来源卡片，并提供复制/重新生成操作。
  */
 import {useEffect, useRef, useState} from "react";
 import Image from "next/image";
-import {
-    BookOpen,
-    Check,
-    Copy,
-    Loader2,
-    RotateCcw,
-} from "lucide-react";
+import {Check, Copy, Loader2, RotateCcw} from "lucide-react";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import {AGENTS, DEFAULT_AGENT} from "@/config/agents";
@@ -93,36 +87,13 @@ export function ChatMessage({
         !isUser && (streaming || Boolean(message.content) || Boolean(canRegenerate));
 
     const [copied, setCopied] = useState(false);
-    const [sourcesOpen, setSourcesOpen] = useState(false);
     const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
-    const popoverRef = useRef<HTMLDivElement>(null);
-    const toggleRef = useRef<HTMLButtonElement>(null);
 
     useEffect(() => {
         return () => {
             if (copyTimerRef.current) clearTimeout(copyTimerRef.current);
         };
     }, []);
-
-    useEffect(() => {
-        if (!sourcesOpen) return;
-        const handlePointerDown = (event: MouseEvent) => {
-            const target = event.target as Node;
-            if (popoverRef.current?.contains(target) || toggleRef.current?.contains(target)) {
-                return;
-            }
-            setSourcesOpen(false);
-        };
-        const handleKeyDown = (event: KeyboardEvent) => {
-            if (event.key === "Escape") setSourcesOpen(false);
-        };
-        document.addEventListener("mousedown", handlePointerDown);
-        document.addEventListener("keydown", handleKeyDown);
-        return () => {
-            document.removeEventListener("mousedown", handlePointerDown);
-            document.removeEventListener("keydown", handleKeyDown);
-        };
-    }, [sourcesOpen]);
 
     const handleCopy = async () => {
         if (streaming || !message.content) return;
@@ -155,6 +126,9 @@ export function ChatMessage({
             )}
 
             <div className={cx(styles, "message__content")}>
+                {!isUser && message.content && (
+                    <div className={cx(styles, "agent-label")}>{agentConfig.name}</div>
+                )}
                 {!isUser && <ProcessPanel message={message}/>}
                 {!isUser && message.streaming && !message.content && !hasProcess && (
                     <span className={cx(styles, "typing-label")}>{typingLabel}</span>
@@ -201,19 +175,6 @@ export function ChatMessage({
                     {!isUser && message.stopped && (
                         <span className={cx(styles, "message__stopped")}>已停止</span>
                     )}
-                    {!isUser && sources.length > 0 && (
-                        <button
-                            ref={toggleRef}
-                            type="button"
-                            className={cx(styles, "sources-toggle", sourcesOpen && "is-open")}
-                            onClick={() => setSourcesOpen((prev) => !prev)}
-                            aria-expanded={sourcesOpen}
-                            title="查看本次回答的来源"
-                        >
-                            <BookOpen size={11} strokeWidth={1.8}/>
-                            <span>来源 {sources.length}</span>
-                        </button>
-                    )}
                     {!isUser && message.usage && (
                         <span
                             className={cx(styles, "message__usage")}
@@ -241,9 +202,9 @@ export function ChatMessage({
                         </span>
                     )}
                 </div>
-                {!isUser && sourcesOpen && sources.length > 0 && (
-                    <div className={cx(styles, "sources-popover")} ref={popoverRef}>
-                        <SourceList sources={sources} variant="popover"/>
+                {!isUser && sources.length > 0 && (
+                    <div className={cx(styles, "sources-strip")}>
+                        <SourceList sources={sources} variant="strip"/>
                     </div>
                 )}
                 {showActions && (

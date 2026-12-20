@@ -15,7 +15,7 @@ import {useChat} from "@/hooks/useChat";
 import {AGENTS, DEFAULT_AGENT} from "@/config/agents";
 import styles from "./HomeClient.module.css";
 import {cx} from "@/utils/classes";
-import type {AgentKey} from "@/types/chat";
+import type {AgentKey, ProcessSource} from "@/types/chat";
 
 // Markdown 渲染依赖（react-markdown / remark-gfm）按需加载，空会话首屏不引入。
 const ChatMessage = dynamic(
@@ -32,6 +32,28 @@ const ChatMessage = dynamic(
 );
 
 const NEAR_BOTTOM_THRESHOLD = 80;
+
+// 顶栏统计：汇总本次会话所有助手消息引用过的来源，按内容去重。
+function countSessionSources(messages: ReturnType<typeof useChat>["messages"]): number {
+    const seen = new Set<string>();
+    for (const message of messages) {
+        for (const step of message.steps ?? []) {
+            for (const source of step.sources ?? []) {
+                const item: ProcessSource = source;
+                seen.add(
+                    [
+                        item.source,
+                        item.location ?? "",
+                        item.url ?? "",
+                        item.page ?? "",
+                        item.snippet ?? "",
+                    ].join("|")
+                );
+            }
+        }
+    }
+    return seen.size;
+}
 
 export function HomeClient() {
     const {
@@ -84,6 +106,8 @@ export function HomeClient() {
     const [authOpen, setAuthOpen] = useState(false);
     const [authMode, setAuthMode] = useState<AuthMode>("login");
     const headerTitle = activeTitle || config.newChatLabel;
+    const sourceCount = useMemo(() => countSessionSources(messages), [messages]);
+    const lastTimestamp = messages.length > 0 ? messages[messages.length - 1].timestamp : undefined;
 
     const closeSidebar = useCallback(() => setSidebarOpen(false), []);
     const openAuth = useCallback((mode: AuthMode) => {
@@ -233,12 +257,26 @@ export function HomeClient() {
             <section className={cx(styles, "workspace")}>
                 <WorkspaceHeader
                     title={headerTitle}
+                    config={config}
+                    messageCount={messages.length}
+                    sourceCount={sourceCount}
+                    lastTimestamp={lastTimestamp}
                     processing={processing}
                     onOpenSidebar={() => setSidebarOpen(true)}
                     onNewChat={handleNewChatClick}
                 />
 
                 <div className={cx(styles, "workspace-body")}>
+                    {activeAgent === "genshin" && !loadingHistory && messages.length > 0 && (
+                        <div className={cx(styles, "kb-strip-dock")}>
+                            <div className={cx(styles, "kb-strip")}>
+                                <span className={cx(styles, "kb-strip__dot")} aria-hidden="true"/>
+                                <span>本地资料库已连接 · </span>
+                                <span className={cx(styles, "kb-strip__source")}>至冬史料 / 设定集</span>
+                                <span>· 回答将标注来源</span>
+                            </div>
+                        </div>
+                    )}
                     <main
                         className={cx(styles, "workspace-main")}
                         ref={scrollRef}

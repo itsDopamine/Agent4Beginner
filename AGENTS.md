@@ -109,6 +109,7 @@ frontend/
 - 依赖：后端用 `uv add` 并提交 `uv.lock`；前端用 `npm install` 并提交 `package-lock.json`。不要手改 lockfile。
 - notebook 保持原样，不要全量执行后提交输出，除非任务明确要求。
 - 临时文件放 `idoc/tmp/`，用完清理；方案文档放 `idoc/`。
+- **测试数据用完即清理**：冒烟/自检会话（如 `thread_id=check`）、临时账号等测试产生的数据，在本轮测试结束后必须删除，不留到下一次。清理会话数据在 `backend/` 下执行：按 `user_id` / `thread_id` 删除 `chat_sessions`、`session_messages`、`thread_summaries` 以及 `checkpoints`（`thread_id` 键）、`writes`（`thread_id` 键），删后核对有效用户数据未受影响。**不要创建备份文件或其它临时副本**：若确需临时文件，操作完当场删除，绝不遗留。
 - 历史数据不符合新模型时，优先用一次性迁移/清洗脚本把数据规整到新结构；不在读取路径上长期保留兼容分支（如按旧 `thread_id` 前缀、缺省字段回退）来迁就旧数据。
 
 ## 禁止事项

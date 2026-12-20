@@ -1,30 +1,53 @@
 /* WorkspaceHeader 组件样式（CSS Module，仅作用于本组件） */
 
 .workspace-header {
+  position: relative;
   flex: 0 0 auto;
   display: flex;
   align-items: center;
   gap: 12px;
-  min-height: 64px;
+  min-height: 76px;
   padding: 12px 28px;
   border-bottom: 1px solid var(--line);
-  background: color-mix(in oklch, var(--canvas) 82%, transparent);
-  backdrop-filter: blur(12px);
+  background: var(--surface);
   z-index: 10;
 }
 
 .workspace-header__heading {
+  position: relative;
+  z-index: 1;
   flex: 1;
   min-width: 0;
 }
 
-.workspace-header__eyebrow {
-  margin: 0 0 2px;
-  font-size: 9.5px;
+/* 模式胶囊徽章：随当前模式变色（对应稿子 .mode-badge） */
+.workspace-header__badge {
+  display: inline-flex;
+  align-items: center;
+  gap: 7px;
+  height: 26px;
+  flex: none;
+  padding: 0 11px;
+  border: 1px solid color-mix(in oklch, var(--accent) 30%, var(--line));
+  border-radius: 999px;
+  background: linear-gradient(
+    120deg,
+    color-mix(in oklch, var(--accent) 18%, var(--surface)),
+    color-mix(in oklch, var(--accent) 8%, var(--surface))
+  );
+  color: var(--accent-strong);
+  font-size: 11px;
   font-weight: 700;
-  letter-spacing: 0.2em;
-  text-transform: uppercase;
-  color: var(--accent);
+  line-height: 1.5;
+  box-shadow: var(--shadow-sm);
+}
+
+.workspace-header__badge-dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: oklch(0.72 0.16 155);
+  box-shadow: 0 0 0 3px oklch(0.72 0.16 155 / 0.18);
 }
 
 .workspace-header__title {
@@ -39,7 +62,39 @@
   color: var(--ink);
 }
 
+.workspace-header__subtitle {
+  margin: 2px 0 0;
+  font-size: 11px;
+  line-height: 1.4;
+  color: var(--ink-faint);
+}
+
+.workspace-header__meta {
+  position: relative;
+  z-index: 1;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.workspace-header__pill {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  height: 28px;
+  padding: 0 11px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--surface) 72%, transparent);
+  color: var(--ink-soft);
+  font-size: 11px;
+  font-variant-numeric: tabular-nums;
+  white-space: nowrap;
+}
+
 .workspace-header .workspace-header__menu, .workspace-header .workspace-header__new {
+  position: relative;
+  z-index: 1;
   display: none;
 }
 
@@ -55,5 +110,9 @@
 
   .workspace-header__title {
     font-size: 17px;
+  }
+
+  .workspace-header__meta {
+    display: none;
   }
 }

@@ -71,7 +71,7 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
     genshin: {
         key: "genshin",
         name: "提瓦特考据助手",
-        shortName: "考据",
+        shortName: "提瓦特",
         eyebrow: "Snezhnaya Archive",
         description: "基于至冬史料与原神设定集，回答你的提瓦特考据问题",
         icon: "compass",
