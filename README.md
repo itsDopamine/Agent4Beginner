@@ -190,7 +190,7 @@ cd ../backend && uv run python -m uvicorn server:app --port 8001
 ### 提瓦特考据模式
 
 - 领域资产在 `backend/src/domains/lore/`，RAG 数据在 `backend/src/data/genshin_lore/`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏），与统一会话库同进程不同文件。
-- 知识库：原始素材经 MinerU 离线解析 → 结构感知切分 → `text-embedding-v4` 向量化与 BM25 稀疏向量写入 Milvus Lite（`backend/src/data/genshin_lore/milvus.db`，collection `genshin_lore_v2`）。在线问答先调用 `retrieve_lore` 做 dense + BM25 混合检索与 RRF 融合，再经 `qwen3-rerank` 重排（失败自动降级为 RRF）；资料库未覆盖时可调用 `web_search` 补充并区分来源。
+- 知识库：原始素材经 MinerU 离线解析 → 结构感知切分 → `text-embedding-v4` 向量化与 BM25 稀疏向量写入 Milvus Lite（`backend/src/data/genshin_lore/milvus.db`，collection `genshin_lore`）。在线问答先调用 `retrieve_lore` 做 dense + BM25 混合检索与 RRF 融合，再经 `qwen3-rerank` 重排（失败自动降级为 RRF）；资料库未覆盖时可调用 `web_search` 补充并区分来源。
 - 对话上下文支持裁剪中间件（历史轮数、工具结果长度等上限），只压缩发给模型的请求，checkpoint 仍保留完整历史供前端回放。
 
 离线入库与评估（`ingest` 不随服务启动；Milvus Lite 是单进程文件库，入库时不要同时开着 8001 服务）：
