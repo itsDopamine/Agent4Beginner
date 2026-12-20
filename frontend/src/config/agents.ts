@@ -2,7 +2,7 @@
  * Agent 模式配置 registry：单应用、单后端、单 thread_id，三种模式共用一个工作区。
  *
  * - 所有模式请求同一个后端（默认 http://<当前页面主机>:8001，同源部署走相对路径）。
- * - 默认 general（通用助手）；用户可在输入框的模式选择器里手动切到 chef / lore。
+ * - 默认 general（通用助手）；用户可在输入框的模式选择器里手动切到 chef / genshin。
  * - 新增模式只需在后端 modes/registry.py 注册、这里加一项、types/chat.ts 的 AgentKey 加字面量。
  */
 import type {AgentConfig, AgentKey} from "@/types/chat";
@@ -68,8 +68,8 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
         typingLabel: "正在翻菜谱…",
         defaultMessage: "这是我冰箱里的食物，帮我看看能做什么佳肴？",
     },
-    lore: {
-        key: "lore",
+    genshin: {
+        key: "genshin",
         name: "提瓦特考据助手",
         shortName: "考据",
         eyebrow: "Snezhnaya Archive",
@@ -92,6 +92,6 @@ export const AGENTS: Record<AgentKey, AgentConfig> = {
 };
 
 // 输入区模式选择器的展示顺序：默认通用排第一。
-export const AGENT_ORDER: AgentKey[] = ["general", "chef", "lore"];
+export const AGENT_ORDER: AgentKey[] = ["general", "chef", "genshin"];
 
 export const DEFAULT_AGENT: AgentKey = "general";
