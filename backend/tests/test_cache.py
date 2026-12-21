@@ -5,8 +5,8 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from shared.cache import TTLCache
-from shared.capabilities.citations import bind_registry
+from app.core.cache import TTLCache
+from app.agent.citations import bind_registry
 
 
 class FakeClock:
@@ -104,7 +104,7 @@ class _Emb:
 
 class RetrievalCacheTests(unittest.TestCase):
     def setUp(self):
-        import domains.genshin.rag.retriever as rt
+        import app.domains.genshin.rag.retriever as rt
 
         self.rt = rt
         self.clock = FakeClock()
@@ -215,7 +215,7 @@ class RetrievalCacheTests(unittest.TestCase):
         self.assertEqual(after["hits"], before["hits"])
 
     def test_evaluate_case_disables_cache(self):
-        import domains.genshin.rag.evaluate as evaluate
+        import app.domains.genshin.rag.evaluate as evaluate
 
         recorded: list[dict] = []
 
@@ -240,7 +240,7 @@ class RetrievalCacheTests(unittest.TestCase):
 
 class RetrieveContextTests(unittest.TestCase):
     def setUp(self):
-        import domains.genshin.rag.retriever as rt
+        import app.domains.genshin.rag.retriever as rt
 
         self.rt = rt
         self.patch = mock.patch.object(rt, "get_hits")

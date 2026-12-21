@@ -5,7 +5,7 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from shared.capabilities import prompts
+from app.agent import prompts
 
 
 class PromptFileTests(unittest.TestCase):

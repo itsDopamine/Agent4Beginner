@@ -1,5 +1,7 @@
 "use client";
 
+import Link from "next/link";
+
 /**
  * 全局错误页：替换整个 html/body，拿不到 layout 注入的主题类，
  * 所以用内联样式，并采用与 theme-app 一致的中性冷色（与其余状态页统一）。
@@ -74,8 +76,8 @@ export default function GlobalError({
                         >
                             再试一次
                         </button>
-                        <a
-                            href="/"
+                        <Link
+                            href="/chat"
                             style={{
                                 padding: "9px 18px",
                                 border: `1px solid ${THEME.inkSoft}`,
@@ -86,8 +88,8 @@ export default function GlobalError({
                                 textDecoration: "none",
                             }}
                         >
-                            回到首页
-                        </a>
+                            回到对话
+                        </Link>
                     </div>
                 </main>
             </body>

@@ -65,7 +65,7 @@ def columns(con: sqlite3.Connection, table: str) -> set[str]:
 def ensure_schema() -> None:
     """用 create_runtime 在目标库补建完整 schema：checkpointer 表 + SessionStore 表。"""
     sys.path.insert(0, str(SRC_ROOT))
-    from shared.db import create_runtime
+    from app.core.db import create_runtime
 
     runtime = create_runtime(TARGET_DB)
     runtime.connection.close()

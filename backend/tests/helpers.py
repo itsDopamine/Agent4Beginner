@@ -26,7 +26,7 @@ class TempDirMixin:
 
 def make_checkpointer(db_path: Path):
     """创建临时异步 checkpointer，返回 (sqlite 连接, saver)。"""
-    from shared.db import AsyncThreadSqliteSaver as _AsyncThreadSqliteSaver
+    from app.core.db import AsyncThreadSqliteSaver as _AsyncThreadSqliteSaver
 
     con = sqlite3.connect(str(db_path), check_same_thread=False)
     saver = _AsyncThreadSqliteSaver(con)

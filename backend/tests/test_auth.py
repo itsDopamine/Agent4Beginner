@@ -9,19 +9,17 @@ import uuid
 from fastapi import Depends, FastAPI, Request
 from fastapi.testclient import TestClient
 
-from shared.auth import (
-    SESSION_COOKIE_NAME,
-    AccountStore,
-    create_auth_router,
-)
-from shared.identity import (
+from app.api.deps import get_user_id
+from app.api.routes.auth import create_auth_router
+from app.api.routes.identity import router as identity_router
+from app.core.config import SESSION_COOKIE_NAME
+from app.core.identity import (
     COOKIE_NAME,
     IdentityMiddleware,
     add_cors_middleware,
-    get_user_id,
-    router as identity_router,
 )
-from shared.session_store import SessionStore
+from app.core.session_store import SessionStore
+from app.services.auth import AccountStore
 from tests.helpers import TempDirMixin
 
 

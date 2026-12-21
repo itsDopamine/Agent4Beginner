@@ -7,10 +7,10 @@ import unittest
 from langchain.agents.middleware import ModelRequest
 from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, ToolMessage
 
-from modes.base import BaseMode, ModeConfig, StreamState
-from shared.capabilities.middleware import ExtraBodyMiddleware
-from shared.capabilities.models import build_extra_body, map_request_params
-from shared.capabilities.prompts import build_system_prompt
+from app.agent.base import BaseMode, ModeConfig, StreamState
+from app.agent.middleware import ExtraBodyMiddleware
+from app.agent.models import build_extra_body, map_request_params
+from app.agent.prompts import build_system_prompt
 
 
 class _RuntimeStub:

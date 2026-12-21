@@ -1,6 +1,7 @@
 "use client";
 
 import {useEffect} from "react";
+import Link from "next/link";
 import {House, RotateCcw} from "lucide-react";
 import styles from "./status.module.css";
 import {cx} from "@/utils/classes";
@@ -65,10 +66,10 @@ export default function Error({
                         <RotateCcw size={15}/>
                         再试一次
                     </button>
-                    <a href="/" className={cx(styles, "status-button", "status-button--subtle")}>
+                    <Link href="/chat" className={cx(styles, "status-button", "status-button--subtle")}>
                         <House size={15}/>
-                        回到首页
-                    </a>
+                        回到对话
+                    </Link>
                 </div>
             </div>
         </main>

@@ -5,7 +5,7 @@ from __future__ import annotations
 import asyncio
 import unittest
 
-from shared.capabilities.citations import (
+from app.agent.citations import (
     CITATION_RE,
     citation_refs,
     CitationRegistry,

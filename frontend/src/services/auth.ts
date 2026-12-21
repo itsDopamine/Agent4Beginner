@@ -86,3 +86,36 @@ export async function logoutAccount(): Promise<void> {
         throw new ApiError(NETWORK_ERROR_MESSAGE);
     }
 }
+
+/** 修改用户名：返回更新后的账号信息，由调用方同步进登录态。 */
+export async function renameAccount(username: string): Promise<AccountUser> {
+    try {
+        const response = await apiFetch("/api/v1/auth/me", {
+            method: "PATCH",
+            body: JSON.stringify({username: username.trim()}),
+        });
+        return parseAccountUser(await response.json());
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(NETWORK_ERROR_MESSAGE);
+    }
+}
+
+/** 修改密码：当前登录 token 保持有效。 */
+export async function changePassword(
+    currentPassword: string,
+    newPassword: string
+): Promise<void> {
+    try {
+        await apiFetch("/api/v1/auth/password", {
+            method: "POST",
+            body: JSON.stringify({
+                current_password: currentPassword,
+                new_password: newPassword,
+            }),
+        });
+    } catch (error) {
+        if (error instanceof ApiError) throw error;
+        throw new ApiError(NETWORK_ERROR_MESSAGE);
+    }
+}

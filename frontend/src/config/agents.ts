@@ -1,29 +1,12 @@
 /**
  * Agent 模式配置 registry：单应用、单后端、单 thread_id，三种模式共用一个工作区。
  *
- * - 所有模式请求同一个后端（默认 http://<当前页面主机>:8001，同源部署走相对路径）。
+ * - 所有模式请求同一个后端（地址见 config/api.ts，本文件只管模式）。
  * - 默认 general（通用助手）；用户可在输入框的模式选择器里手动切到 chef / genshin。
  * - 新增模式只需在后端 modes/registry.py 注册、这里加一项、types/chat.ts 的 AgentKey 加字面量。
  * - 所有模式专属文案集中在此；通用组件通过 config 读取，禁止在组件里写死模式名。
  */
 import type {AgentConfig, AgentKey} from "@/types/chat";
-
-function defaultBase(): string {
-    const host =
-        typeof window !== "undefined" && window.location.hostname
-            ? window.location.hostname
-            : "localhost";
-    return `http://${host}:8001`;
-}
-
-function resolveBase(envValue: string | undefined): string {
-    // 显式空串表示同源部署，走相对路径；未设置则按当前页面主机名 + 8001 拼接。
-    if (envValue !== undefined) return envValue.replace(/\/$/, "");
-    return defaultBase();
-}
-
-// 单应用只有一个后端地址；保留 NEXT_PUBLIC_API_BASE 兼容旧部署。
-export const API_BASE = resolveBase(process.env.NEXT_PUBLIC_API_BASE);
 
 export const AGENTS: Record<AgentKey, AgentConfig> = {
     general: {

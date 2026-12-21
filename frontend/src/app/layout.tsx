@@ -1,5 +1,7 @@
 import type {Metadata, Viewport} from "next";
 import "./globals.css";
+import {AuthProvider} from "@/app/components/AuthProvider";
+import {ChatProvider} from "@/app/chat/ChatProvider";
 
 export const metadata: Metadata = {
     title: "AI 助手工作台",
@@ -18,11 +20,15 @@ export default function RootLayout({
 }: Readonly<{
   children: React.ReactNode;
 }>) {
-  // 统一主题挂在 body：主应用、error/not-found 状态页都继承同一套变量，
-  // 不再出现"主界面换了主题、状态页还是旧主题"的分裂。
+  // 账号域与聊天域两个状态容器跨路由常驻、彼此独立：
+  // 主应用、设置页、error/not-found 状态页都继承同一套变量与状态。
   return (
     <html lang="zh-CN">
-      <body className="theme-app">{children}</body>
+      <body className="theme-app">
+        <AuthProvider>
+          <ChatProvider>{children}</ChatProvider>
+        </AuthProvider>
+      </body>
     </html>
   );
 }

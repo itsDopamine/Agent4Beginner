@@ -12,7 +12,7 @@ from unittest import mock
 
 import httpx
 
-from bailian.client import BailianClient, REFRESH_SCRIPT_PATH
+from app.infrastructure.bailian.client import BailianClient, REFRESH_SCRIPT_PATH
 from tests.helpers import TempDirMixin
 
 REF = "session-ref-1"

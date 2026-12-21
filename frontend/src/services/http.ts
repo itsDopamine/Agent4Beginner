@@ -2,7 +2,7 @@
  * 统一请求层：单应用后端地址、携带登录/游客身份 Cookie、解析错误文案，
  * 并封装流式读取的空闲超时与主动中止区分。
  */
-import {API_BASE} from "@/config/agents";
+import {API_BASE} from "@/config/api";
 
 export const NETWORK_ERROR_MESSAGE = "网络连接失败，请确认后端服务已启动后重试。";
 export const TIMEOUT_ERROR_MESSAGE = "响应超时，请稍后重试。";
