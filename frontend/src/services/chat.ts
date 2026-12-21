@@ -10,6 +10,7 @@ import type {
     ChatSession,
     MessageContentPart,
     ProcessStep,
+    ThoughtGroup,
 } from "@/types/chat";
 import {apiFetch, isAbortError, readStreamChunk, toReadableError} from "@/services/http";
 
@@ -78,6 +79,8 @@ export interface ChatHistoryMessage {
     content: string | MessageContentPart[];
     timestamp: number;
     thinking?: string;
+    model?: string;
+    thought_groups?: ThoughtGroup[];
     steps?: ProcessStep[];
     usage?: ChatHistoryUsage;
     agent?: string;

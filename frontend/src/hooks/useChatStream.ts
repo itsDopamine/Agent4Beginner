@@ -9,11 +9,12 @@ import {AGENTS, isAgentKey} from "@/config/agents";
 import {uploadImage} from "@/services/images";
 import {isAbortError} from "@/services/http";
 import {runAgentStream} from "@/services/stream";
-import type {ToolEndEvent, ToolStartEvent} from "@/services/events";
+import type {ThoughtGroupEvent, ToolEndEvent, ToolStartEvent} from "@/services/events";
 import {touchSession} from "@/utils/chat-sessions";
 import {DEEP_THINKING_STORAGE_KEY} from "@/hooks/useChatStore";
 import {writeStorage} from "@/utils/storage";
 import {
+    applyThoughtGroup,
     applyToolEnd,
     applyToolStart,
     assistantPlaceholder,
@@ -70,6 +71,8 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
             const update = (patch: (message: Message) => Message) =>
                 updateAssistantMessage(assistantId, patch);
             return {
+                onReset: () =>
+                    update((message) => ({...message, content: "", thinking: ""})),
                 onText: (delta: string) =>
                     update((message) => ({...message, content: message.content + delta})),
                 onThinking: (delta: string) =>
@@ -77,15 +80,18 @@ export function useChatStream({store, activeAgent, refreshSessions}: UseChatStre
                         ...message,
                         thinking: (message.thinking ?? "") + delta,
                     })),
+                onThoughtGroup: (group: ThoughtGroupEvent) =>
+                    update((message) => applyThoughtGroup(message, group)),
                 onUsage: (usage: MessageUsage) => update((message) => ({...message, usage})),
                 onToolStart: (tool: ToolStartEvent) =>
                     update((message) => applyToolStart(message, tool)),
                 onToolEnd: (tool: ToolEndEvent) =>
                     update((message) => applyToolEnd(message, tool)),
-                onFinish: (error?: Error) => {
+                onFinish: (error?: Error, model?: string) => {
                     if (controller.signal.aborted) return;
                     if (error) console.error(`聊天失败 (${agent}):`, error);
                     update((message) => finalizeStreaming(message, error));
+                    if (model) update((message) => ({...message, model}));
                 },
             };
         },

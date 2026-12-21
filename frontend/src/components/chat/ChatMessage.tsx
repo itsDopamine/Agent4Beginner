@@ -4,7 +4,7 @@
  * 聊天消息组件：用户消息右对齐，助手消息直接排版在画布上。
  * 助手消息底部常驻展示来源卡片，并提供复制/重新生成操作。
  */
-import {useEffect, useRef, useState} from "react";
+import {memo, useEffect, useMemo, useRef, useState} from "react";
 import Image from "next/image";
 import {Check, Copy, Loader2, RotateCcw} from "lucide-react";
 import ReactMarkdown from "react-markdown";
@@ -14,7 +14,7 @@ import {AgentGlyph} from "@/components/chat/AgentPicker";
 import {ProcessPanel} from "@/components/chat/ProcessPanel";
 import {SourceList} from "@/components/chat/SourceList";
 import {formatMessageTime, formatTokenCount} from "@/utils/format";
-import {collectCitedSources, remarkCitations} from "@/utils/citations";
+import {buildCitationDisplayMap, collectCitedSources, remarkCitations} from "@/utils/citations";
 import type {AgentKey, Message} from "@/types/chat";
 import styles from "./ChatMessage.module.css";
 import {cx} from "@/utils/classes";
@@ -47,7 +47,56 @@ function fallbackCopyText(text: string): boolean {
     return ok;
 }
 
-export function ChatMessage({
+/**
+ * 正文 markdown 渲染：只依赖定稿后的 content/displayMap，用 memo 隔离。
+ * 流式期间改用纯文本，避免每个 token 都重新解析整段 markdown（O(n²) 卡顿）。
+ */
+const MarkdownBody = memo(function MarkdownBody({
+    content,
+    displayMap,
+    messageId,
+}: {
+    content: string;
+    displayMap: Map<number, number>;
+    messageId: string;
+}) {
+    const remarkPlugins = useMemo(
+        () => [remarkGfm, () => remarkCitations(displayMap, messageId)],
+        [displayMap, messageId]
+    );
+    return (
+        <div className={cx(styles, "markdown-body")}>
+            <ReactMarkdown
+                remarkPlugins={remarkPlugins}
+                components={{
+                    a: ({href, children}) => {
+                        // 引用徽标是指向来源卡片的锚点，不按外链处理。
+                        if (href?.startsWith("#source-")) {
+                            return (
+                                <a
+                                    href={href}
+                                    className={cx(styles, "citation-ref")}
+                                    title="跳转到参考来源"
+                                >
+                                    {children}
+                                </a>
+                            );
+                        }
+                        return (
+                            <a href={href} target="_blank" rel="noopener noreferrer">
+                                {children}
+                            </a>
+                        );
+                    },
+                }}
+            >
+                {content}
+            </ReactMarkdown>
+        </div>
+    );
+});
+
+export const ChatMessage = memo(function ChatMessage({
     message,
     typingLabel = "正在思考…",
     imageAlt = "附件图片",
@@ -60,8 +109,11 @@ export function ChatMessage({
     );
     const streaming = Boolean(message.loading || message.streaming);
     const time = formatMessageTime(message.timestamp);
-    // 参考来源由模型在正文里的 [n] 引用驱动：没引用就不显示，引用了才显示被引用项。
-    const sources = isUser ? [] : collectCitedSources(message);
+    // 参考来源由模型在正文里的 [n] 引用驱动：没引用就不显示。
+    // 正文还在流式输出时不展示来源区，避免引用未定稿时卡片提前出现、序号跳动。
+    const sources = isUser || streaming ? [] : collectCitedSources(message);
+    // 展示序号按正文引用顺序重编，正文徽标与来源卡片共用，消除跳号。
+    const displayMap = buildCitationDisplayMap(message);
     // 历史消息可能带旧模式 key（如改名前的 lore）；非法值回退到默认，避免 AGENTS[key] 为 undefined 导致整页崩溃
     const agentKey: AgentKey = isAgentKey(message.agent) ? message.agent : DEFAULT_AGENT;
     const agentConfig = AGENTS[agentKey];
@@ -133,39 +185,16 @@ export function ChatMessage({
                     )}
                     {isUser ? (
                         <p className={cx(styles, "message__text")}>{message.content}</p>
+                    ) : streaming ? (
+                        // 流式期间直接渲染纯文本：每个 token 都重新解析整段 markdown 会造成 O(n²) 卡顿。
+                        // 定稿后再切回 MarkdownBody（含引用徽标），兼顾流畅度与最终排版。
+                        <p className={cx(styles, "message__text")}>{String(message.content || "")}</p>
                     ) : (
-                        <div className={cx(styles, "markdown-body")}>
-                            <ReactMarkdown
-                                remarkPlugins={[remarkGfm, remarkCitations]}
-                                components={{
-                                    a: ({href, children}) => {
-                                        // 引用徽标是指向来源卡片的锚点，不按外链处理。
-                                        if (href?.startsWith("#source-")) {
-                                            return (
-                                                <a
-                                                    href={href}
-                                                    className={cx(styles, "citation-ref")}
-                                                    title="跳转到参考来源"
-                                                >
-                                                    {children}
-                                                </a>
-                                            );
-                                        }
-                                        return (
-                                            <a
-                                                href={href}
-                                                target="_blank"
-                                                rel="noopener noreferrer"
-                                            >
-                                                {children}
-                                            </a>
-                                        );
-                                    },
-                                }}
-                            >
-                                {String(message.content || "")}
-                            </ReactMarkdown>
-                        </div>
+                        <MarkdownBody
+                            content={String(message.content || "")}
+                            displayMap={displayMap}
+                            messageId={message.id}
+                        />
                     )}
                 </div>
                 <div className={cx(styles, "message__meta")}>
@@ -174,6 +203,11 @@ export function ChatMessage({
                         <AgentGlyph icon={agentConfig.icon} size={11}/>
                         {agentConfig.shortName}
                     </span>
+                    {!isUser && message.model && (
+                        <span className={cx(styles, "model-badge")} title={`处理模型：${message.model}`}>
+                            {message.model}
+                        </span>
+                    )}
                     {!isUser && message.stopped && (
                         <span className={cx(styles, "message__stopped")}>已停止</span>
                     )}
@@ -206,7 +240,12 @@ export function ChatMessage({
                 </div>
                 {!isUser && sources.length > 0 && (
                     <div className={cx(styles, "sources-strip")}>
-                        <SourceList sources={sources} variant="strip"/>
+                        <SourceList
+                            sources={sources}
+                            variant="strip"
+                            displayMap={displayMap}
+                            anchorPrefix={message.id}
+                        />
                     </div>
                 )}
                 {showActions && (
@@ -241,4 +280,4 @@ export function ChatMessage({
             </div>
         </article>
     );
-}
+});

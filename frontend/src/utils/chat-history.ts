@@ -2,8 +2,9 @@
  * 后端历史消息 → 前端 Message 模型。
  * 字段归一化复用 utils/normalize，与事件流保持同一套兼容规则。
  */
+import {asRecord} from "@/services/sse";
 import type {ChatHistoryMessage} from "@/services/chat";
-import type {Message, ProcessStep} from "@/types/chat";
+import type {Message, ProcessStep, ThoughtGroup} from "@/types/chat";
 import {
     normalizeAgent,
     normalizeSource,
@@ -15,6 +16,10 @@ interface RawStep {
     id?: unknown;
     name?: unknown;
     query?: unknown;
+    args?: unknown;
+    batch_id?: unknown;
+    note?: unknown;
+    result?: unknown;
     status?: unknown;
     duration_ms?: unknown;
     durationMs?: unknown;
@@ -42,11 +47,18 @@ function normalizeSteps(raw: unknown): ProcessStep[] | undefined {
                   .map((entry) => normalizeSource(entry))
                   .filter((source): source is NonNullable<typeof source> => source !== null)
             : undefined;
+        const args = asRecord(step.args);
         steps.push({
             id,
             name,
             status: normalizeStatus(step.status),
             ...(typeof step.query === "string" && step.query ? {query: step.query} : {}),
+            ...(Object.keys(args).length > 0 ? {args} : {}),
+            ...(typeof step.batch_id === "string" && step.batch_id
+                ? {batchId: step.batch_id}
+                : {}),
+            ...(typeof step.note === "string" && step.note ? {note: step.note} : {}),
+            ...(typeof step.result === "string" && step.result ? {result: step.result} : {}),
             ...(durationMs !== undefined ? {durationMs} : {}),
             ...(typeof step.summary === "string" && step.summary
                 ? {summary: step.summary}
@@ -55,6 +67,26 @@ function normalizeSteps(raw: unknown): ProcessStep[] | undefined {
         });
     }
     return steps.length > 0 ? steps : undefined;
+}
+
+/** 思考批次：一段思考连同它触发的工具 id，历史字段为 snake_case。 */
+function normalizeThoughtGroups(raw: unknown): ThoughtGroup[] | undefined {
+    if (!Array.isArray(raw)) return undefined;
+    const groups: ThoughtGroup[] = [];
+    for (const item of raw) {
+        if (!item || typeof item !== "object") continue;
+        const group = item as {id?: unknown; text?: unknown; tool_ids?: unknown};
+        if (typeof group.text !== "string" || !group.text.trim()) continue;
+        const toolIds = Array.isArray(group.tool_ids)
+            ? group.tool_ids.filter((id): id is string => typeof id === "string")
+            : [];
+        groups.push({
+            id: typeof group.id === "string" ? group.id : `tb-${groups.length + 1}`,
+            text: group.text,
+            toolIds,
+        });
+    }
+    return groups.length > 0 ? groups : undefined;
 }
 
 export function historyToMessages(history: ChatHistoryMessage[]): Message[] {
@@ -78,6 +110,8 @@ export function historyToMessages(history: ChatHistoryMessage[]): Message[] {
             imageUrl,
             timestamp: msg.timestamp,
             thinking: typeof msg.thinking === "string" ? msg.thinking : undefined,
+            model: typeof msg.model === "string" && msg.model ? msg.model : undefined,
+            thoughtGroups: normalizeThoughtGroups(msg.thought_groups),
             steps: normalizeSteps(msg.steps),
             usage: normalizeUsage(msg.usage),
             agent: normalizeAgent(msg.agent),
