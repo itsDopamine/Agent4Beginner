@@ -54,6 +54,31 @@ def _is_limit_notice(text: str) -> bool:
     return text.strip().startswith(_LIMIT_NOTICE_PREFIXES)
 
 
+def _model_name(message: Any) -> str:
+    """从消息元数据取出实际处理的模型名，供前端标注（不同模型行为差异可追溯）。"""
+    metadata = getattr(message, "response_metadata", None) or {}
+    if isinstance(metadata, dict):
+        name = metadata.get("model_name") or metadata.get("model")
+        if isinstance(name, str) and name.strip():
+            return name.strip()
+    return ""
+
+
+def _safe_args(value: Any) -> dict[str, Any]:
+    """把工具调用参数规整为可展示、可 JSON 序列化的字典（agent 轨迹的一部分）。"""
+    if not isinstance(value, dict):
+        return {"input": str(value)} if value not in (None, "") else {}
+    result: dict[str, Any] = {}
+    for key, item in value.items():
+        if isinstance(item, (str, int, float, bool)) or item is None:
+            result[str(key)] = item
+        elif isinstance(item, (list, dict)):
+            result[str(key)] = item
+        else:
+            result[str(key)] = str(item)
+    return result
+
+
 def _usage_from_metadata(usage: Any) -> dict[str, int] | None:
     if not isinstance(usage, dict):
         return None
@@ -138,7 +163,7 @@ def _summarize_tool_result(
     """
     text = content.strip()
     if text.startswith("Tool call limit exceeded") or text.startswith("Execution stopped before"):
-        return {"status": "error", "summary": "已达单轮工具调用上限", "sources": []}
+        return {"status": "error", "summary": "已达单轮工具调用上限", "sources": [], "result": text}
 
     artifact_dict = artifact if isinstance(artifact, dict) else {}
     sources = _sources_from_artifact(artifact)
@@ -146,6 +171,9 @@ def _summarize_tool_result(
         "status": "error" if artifact_dict.get("status") == "error" else "done",
         "summary": "",
         "sources": sources[:8],
+        # 工具返回的原始正文属于 agent 轨迹，必须保留供前端展开查看；
+        # 工具侧已按各自预算裁剪过，这里不再二次截断。
+        "result": text,
     }
     for key in ("total", "shown"):
         value = artifact_dict.get(key)
@@ -218,10 +246,32 @@ class StreamState:
     """
 
     answer_parts: list[str] = field(default_factory=list)
+    model: str = ""
     usage_by_call: dict[str, dict[str, int]] = field(default_factory=dict)
     call_started: dict[str, float] = field(default_factory=dict)
     pending_tools: dict[str, dict[str, Any]] = field(default_factory=dict)
     call_seq: int = 0
+
+    # 一条 AI 消息的正文/思考先按 message id 累积，等 finish_reason 到达再结算归属：
+    # 不同模型形态不同——有的工具消息正文为空，有的（如 deepseek）会在同一条工具消息里
+    # 同时输出"正文导语+思考+工具调用"。若正文一到就当最终回答发，会造成思考与工具乱序。
+    msg_id: str = ""
+    msg_text: list[str] = field(default_factory=list)
+    msg_reasoning: list[str] = field(default_factory=list)
+    # 正文/思考在流式过程中按 token 实时下发；只有确认是工具消息时才需要撤回。
+    # msg_has_tool_calls：本条消息是否出现工具调用（工具消息的正文是导语，不进正文区）。
+    # live_streamed：本条消息是否已向前端实时下发过内容，供 finish 时判断是否需要 reset。
+    msg_has_tool_calls: bool = False
+    live_streamed: bool = False
+    # 已结算但尚未被 tool-started 取走的内容（工具消息先 finish、后进入 tools 流）。
+    settled_thinking: str = ""
+    settled_note: str = ""
+
+    # 思考按"模型一次输出"分组：一段 reasoning 连同它触发的一批工具调用构成一个批次，
+    # 展示一次并关联该批全部工具，不把思考伪装成某一个步骤的私有说明。
+    pending_reasoning: list[str] = field(default_factory=list)
+    thought_batch_seq: int = 0
+    current_batch_id: str = ""
     # 限流中间件注入的提示文档不应作为正文 emit 给用户；一旦命中即抑制后续文本。
     suppress_text: bool = False
 
@@ -392,6 +442,39 @@ class BaseMode:
                 break
             yield mode, data
 
+    def _settle_message(self, state: "StreamState", finish: str) -> list[tuple[str, Any]]:
+        """结算一条已结束的 AI 消息：按 finish_reason 决定正文/思考的归属。
+
+        正文/思考在流式过程中已按 token 实时下发（见 translate_chunk）；这里只补齐
+        未下发的部分，并在确认是工具消息时撤回误下发的导语/思考。
+
+        - finish=tool_calls：这条消息触发工具。正文作为调用导语(note)、思考作为批次前置
+          暂存，等随后的 tool-started 取走；若流式期间误下发过，发 reset 让前端清空。
+        - 其它（stop 等）：这条是最终回答。补齐未下发的思考/正文，正文入 answer_parts 落库。
+        """
+        events: list[tuple[str, Any]] = []
+        text = "".join(state.msg_text)
+        reasoning = "".join(state.msg_reasoning)
+        if finish == "tool_calls":
+            state.settled_note = text
+            state.settled_thinking = reasoning
+            if state.live_streamed:
+                events.append(("reset", {}))
+        else:
+            if reasoning and not state.live_streamed:
+                events.append(("thinking", {"delta": reasoning}))
+            if text and not state.suppress_text:
+                if _is_limit_notice(text) or any(p in text for p in _LIMIT_NOTICE_PREFIXES):
+                    state.suppress_text = True
+                if not state.suppress_text:
+                    state.answer_parts.append(text)
+                    if not state.live_streamed:
+                        events.append(("text", {"delta": text}))
+        state.msg_text, state.msg_reasoning = [], []
+        state.live_streamed = False
+        state.msg_has_tool_calls = False
+        return events
+
     def translate_chunk(
         self, mode: str, data: Any, state: "StreamState"
     ) -> list[tuple[str, Any]]:
@@ -408,39 +491,88 @@ class BaseMode:
                 return events
             call_key = str(getattr(chunk, "id", "") or f"call_{state.call_seq}")
             state.call_started.setdefault(call_key, time.perf_counter())
+            model_name = _model_name(chunk)
+            if model_name:
+                state.model = model_name
             usage = _usage_from_metadata(getattr(chunk, "usage_metadata", None))
             if usage:
                 state.usage_by_call[call_key] = usage
                 total = _sum_usage(list(state.usage_by_call.values()))
                 total["calls"] = len(state.usage_by_call)
                 events.append(("usage", total))
+            # 按 message id 分段：id 变化意味着上一条消息结束，先结算上一条。
+            chunk_id = str(getattr(chunk, "id", "") or "")
+            if state.msg_id and chunk_id and chunk_id != state.msg_id:
+                events.extend(self._settle_message(state, ""))
+                state.msg_id = chunk_id
+            elif not state.msg_id:
+                state.msg_id = chunk_id
+
+            # 这条消息一旦出现工具调用，其正文便是调用导语而非回答；标记后在 finish 转 note。
+            if getattr(chunk, "tool_call_chunks", None):
+                state.msg_has_tool_calls = True
+            # finish 与正文可能同块到达，先判定归属再决定是否实时下发。
+            finish = str((getattr(chunk, "response_metadata", {}) or {}).get("finish_reason") or "")
+
             reasoning = extract_reasoning(chunk)
             if reasoning:
-                events.append(("thinking", {"delta": reasoning}))
+                state.msg_reasoning.append(reasoning)
             text = content_to_text(chunk.content, join_sep="")
             if text:
-                # 限流提示（"Model call limits exceeded..." 等）是中间件文档，
-                # 不是模型回答；history 路径已过滤，流式路径在此对齐，避免用户看到。
-                if _is_limit_notice(text) or any(
-                    phrase in text for phrase in _LIMIT_NOTICE_PREFIXES
-                ):
-                    state.suppress_text = True
-                if not state.suppress_text:
-                    state.answer_parts.append(text)
+                state.msg_text.append(text)
+
+            # 尚未出现工具调用、且不是工具消息收尾时，按 token 实时下发思考与正文，
+            # 恢复逐 token 流式体验；若随后确认是工具消息，finish 时发 reset 撤回。
+            if (
+                not state.msg_has_tool_calls
+                and finish != "tool_calls"
+                and not state.suppress_text
+            ):
+                if reasoning:
+                    events.append(("thinking", {"delta": reasoning}))
+                    state.live_streamed = True
+                if text:
                     events.append(("text", {"delta": text}))
+                    state.live_streamed = True
+
+            # finish_reason 到达即可判定这条消息归属（工具消息 vs 最终回答）。
+            if finish:
+                events.extend(self._settle_message(state, finish))
+                state.msg_id = ""
         elif mode == "tools":
             event_name = data.get("event")
             if event_name == "tool-started":
                 state.call_seq += 1
                 call_id = str(data.get("tool_call_id") or "")
                 tool_name = str(data.get("tool_name") or "")
+                raw_args = data.get("input")
                 state.pending_tools[call_id] = {
                     "name": tool_name, "started": time.perf_counter()
                 }
-                events.append(("tool_start", {
+                # 一段思考可能触发一批工具调用。工具消息在 finish_reason 时已结算，
+                # 思考/导语暂存在 settled_*；首个 tool_start 取走它们开启一个新批次，
+                # 独立下发一次思考；同批后续工具沿用 current_batch_id，不重复携带。
+                # 兼容旧路径：若 settled 为空则回退到逐块缓存的 pending_reasoning。
+                reasoning = state.settled_thinking or "".join(state.pending_reasoning)
+                note = state.settled_note
+                if reasoning:
+                    state.thought_batch_seq += 1
+                    state.current_batch_id = f"tb-{state.thought_batch_seq}"
+                    state.settled_thinking = ""
+                    state.pending_reasoning = []
+                    events.append(("thought_group", {
+                        "id": state.current_batch_id, "text": reasoning,
+                    }))
+                payload: dict[str, Any] = {
                     "id": call_id, "name": tool_name,
-                    "query": extract_query(data.get("input")),
-                }))
+                    "query": extract_query(raw_args),
+                    "args": _safe_args(raw_args),
+                    "batch_id": state.current_batch_id,
+                }
+                if note:
+                    payload["note"] = note
+                    state.settled_note = ""
+                events.append(("tool_start", payload))
             elif event_name in ("tool-finished", "tool-error"):
                 call_id = str(data.get("tool_call_id") or "")
                 pending = state.pending_tools.pop(call_id, {})
@@ -449,10 +581,12 @@ class BaseMode:
                 started = pending.get("started")
                 duration_ms = int((time.perf_counter() - started) * 1000) if started else 0
                 if event_name == "tool-error":
+                    message = str(data.get("message") or "")
                     result = {
                         "status": "error",
-                        "summary": f"工具执行失败：{str(data.get('message') or '')[:120]}",
+                        "summary": f"工具执行失败：{message[:120]}",
                         "sources": [],
+                        "result": message,
                     }
                 else:
                     result = _summarize_tool_result(
@@ -462,7 +596,7 @@ class BaseMode:
                 tool_end_payload: dict[str, Any] = {
                     "id": call_id, "name": tool_name, "status": result["status"],
                     "duration_ms": duration_ms, "summary": result["summary"],
-                    "sources": result["sources"],
+                    "sources": result["sources"], "result": result.get("result", ""),
                 }
                 for key in ("total", "shown"):
                     if key in result:
@@ -505,6 +639,15 @@ class BaseMode:
             async for mode, data in self.invoke(agent, messages, thread_config, context):
                 for event, payload in self.translate_chunk(mode, data, state):
                     yield (event, payload)
+            # 收尾兜底：流结束时尚未结算的消息（模型未按 finish_reason 正常收尾，
+            # 如被限流中断）按最终回答结算，避免正文/思考静默丢失。
+            if state.msg_id or state.msg_text or state.msg_reasoning:
+                for event, payload in self._settle_message(state, ""):
+                    yield (event, payload)
+                state.msg_id = ""
+            if state.pending_reasoning:
+                yield ("thinking", {"delta": "".join(state.pending_reasoning)})
+                state.pending_reasoning.clear()
             answer_text = "".join(state.answer_parts).strip()
             if answer_text:
                 await asyncio.to_thread(
@@ -516,7 +659,7 @@ class BaseMode:
                 self.config.key, request.thread_id, state.call_seq,
                 time.perf_counter() - started_at,
             )
-            yield ("done", {"thread_id": request.thread_id})
+            yield ("done", {"thread_id": request.thread_id, "model": state.model})
         except asyncio.CancelledError:
             if agent is not None:
                 await self._cleanup_after_cancel(agent, self.build_config(request.thread_id))
@@ -545,8 +688,12 @@ class BaseMode:
         result: list[dict[str, Any]] = []
         pending_steps: list[dict[str, Any]] = []
         step_map: dict[str, dict[str, Any]] = {}
-        pending_thinking: list[str] = []
+        # 思考批次：一次模型输出里的 reasoning 是整体思考，连同该次输出触发的一批
+        # 工具调用组成一个批次。历史还原与流式翻译产出同一结构，前端据此渲染。
+        pending_thought_groups: list[dict[str, Any]] = []
+        thought_seq = 0
         pending_usage: list[dict[str, int]] = []
+        pending_model = ""
 
         for msg in messages:
             ts = message_timestamp(msg) or fallback_ts
@@ -559,45 +706,78 @@ class BaseMode:
                         "role": "user", "content": msg.content,
                         "timestamp": ts, "agent": msg_agent,
                     })
-                pending_steps, step_map, pending_thinking, pending_usage = [], {}, [], []
+                pending_steps, step_map, pending_usage = [], {}, []
+                pending_thought_groups, thought_seq = [], 0
+                pending_model = ""
 
             elif isinstance(msg, (AIMessage, AIMessageChunk)):
                 usage = _usage_from_metadata(getattr(msg, "usage_metadata", None))
                 if usage:
                     pending_usage.append(usage)
+                # 一条回答可能多轮模型调用；取最后一次的 model 作为这条消息的处理模型。
+                model_name = _model_name(msg)
+                if model_name:
+                    pending_model = model_name
                 reasoning = extract_reasoning(msg)
-                if reasoning:
-                    pending_thinking.append(reasoning)
-                for tool_call in msg.tool_calls or []:
-                    step = {
-                        "id": str(tool_call.get("id") or ""),
-                        "name": str(tool_call.get("name") or ""),
-                        "query": extract_query(tool_call.get("args")),
-                        "status": "done",
-                    }
-                    pending_steps.append(step)
-                    if step["id"]:
-                        step_map[step["id"]] = step
+                tool_calls = msg.tool_calls or []
+                if tool_calls:
+                    # 一条 AI 消息 = 一次模型输出，其中 reasoning 与多个 tool_calls 同时
+                    # 出现。把它还原成一个思考批次：思考只存一次，关联本批全部工具 id；
+                    # 各步骤只带 batch_id，不内嵌思考，避免被误读成"某一步的思考"。
+                    batch_id = ""
+                    if reasoning:
+                        thought_seq += 1
+                        batch_id = f"tb-{thought_seq}"
+                        pending_thought_groups.append({
+                            "id": batch_id,
+                            "text": reasoning,
+                            "tool_ids": [str(tc.get("id") or "") for tc in tool_calls],
+                        })
+                    steps_this_turn: list[dict[str, Any]] = []
+                    for tool_call in tool_calls:
+                        step = {
+                            "id": str(tool_call.get("id") or ""),
+                            "name": str(tool_call.get("name") or ""),
+                            "query": extract_query(tool_call.get("args")),
+                            "args": _safe_args(tool_call.get("args")),
+                            "status": "done",
+                        }
+                        if batch_id:
+                            step["batch_id"] = batch_id
+                        steps_this_turn.append(step)
+                        pending_steps.append(step)
+                        if step["id"]:
+                            step_map[step["id"]] = step
 
-                text = content_to_text(msg.content, join_sep="")
-                if text and not _is_limit_notice(text):
-                    entry: dict[str, Any] = {
-                        "role": "assistant", "content": text,
-                        "timestamp": ts, "agent": msg_agent,
-                    }
-                    if pending_thinking:
-                        entry["thinking"] = "".join(pending_thinking)
-                    if pending_steps:
-                        entry["steps"] = [dict(step) for step in pending_steps]
-                    if pending_usage:
-                        total = _sum_usage(pending_usage)
-                        total["calls"] = len(pending_usage)
-                        entry["usage"] = total
-                    result.append(entry)
-                if text:
-                    # 文本到达意味着本轮答完；中间只发工具调用的 AIMessage 不能清空，
-                    # 否则紧随其后的 ToolMessage 找不到对应步骤，来源会全部丢失。
-                    pending_steps, step_map, pending_thinking, pending_usage = [], {}, [], []
+                    text = content_to_text(msg.content, join_sep="")
+                    if text and not _is_limit_notice(text):
+                        # 调用工具时同消息里的正文作为调用说明挂到本轮步骤。
+                        for step in steps_this_turn:
+                            step["note"] = text
+                else:
+                    text = content_to_text(msg.content, join_sep="")
+                    if text and not _is_limit_notice(text):
+                        # 无工具调用的正文到达：本轮答完，这条消息的思考是"最终回答前思考"。
+                        entry: dict[str, Any] = {
+                            "role": "assistant", "content": text,
+                            "timestamp": ts, "agent": msg_agent,
+                        }
+                        if reasoning:
+                            entry["thinking"] = reasoning
+                        if pending_thought_groups:
+                            entry["thought_groups"] = pending_thought_groups
+                        if pending_steps:
+                            entry["steps"] = [dict(step) for step in pending_steps]
+                        if pending_usage:
+                            total = _sum_usage(pending_usage)
+                            total["calls"] = len(pending_usage)
+                            entry["usage"] = total
+                        if pending_model:
+                            entry["model"] = pending_model
+                        result.append(entry)
+                        pending_steps, step_map, pending_usage = [], {}, []
+                        pending_thought_groups, thought_seq = [], 0
+                        pending_model = ""
 
             elif isinstance(msg, ToolMessage):
                 step = step_map.get(str(msg.tool_call_id or ""))
@@ -610,6 +790,7 @@ class BaseMode:
                 )
                 step["status"] = info["status"]
                 step["summary"] = info["summary"]
+                step["result"] = info.get("result", "")
                 if info["sources"]:
                     step["sources"] = info["sources"]
         return result
