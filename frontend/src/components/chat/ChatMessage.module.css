@@ -147,6 +147,57 @@
   margin-top: 12px;
 }
 
+.sources-toggle {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 5px 10px;
+  border: 1px solid var(--line);
+  border-radius: 999px;
+  background: color-mix(in oklch, var(--surface-muted) 50%, transparent);
+  color: var(--ink-soft);
+  font-size: 11px;
+  cursor: pointer;
+  transition:
+    background var(--duration-fast) ease,
+    border-color var(--duration-fast) ease;
+}
+
+.sources-toggle:hover {
+  background: var(--accent-soft);
+  border-color: color-mix(in oklch, var(--accent) 32%, var(--line));
+}
+
+.sources-toggle__title {
+  font-weight: 600;
+  color: var(--ink);
+}
+
+.sources-toggle__meta {
+  font-size: 10.5px;
+  color: var(--ink-faint);
+  font-variant-numeric: tabular-nums;
+}
+
+.sources-toggle__chevron {
+  flex: none;
+  transition: transform var(--duration-fast) ease;
+}
+
+.sources-toggle__chevron.is-open {
+  transform: rotate(180deg);
+}
+
+.sources-strip__body {
+  margin-top: 9px;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .sources-toggle__chevron {
+    transition: none;
+  }
+}
+
 .message__actions {
   display: flex;
   flex-wrap: wrap;
@@ -298,7 +349,8 @@
 }
 
 /* 正文引用徽标：与外链明显区分，点击跳到回答下方的对应来源卡片。 */
-.markdown-body a.citation-ref {
+.markdown-body a.citation-ref,
+.markdown-body span.citation-ref {
   display: inline-flex;
   align-items: center;
   justify-content: center;
@@ -323,6 +375,11 @@
   border-color: var(--accent);
   background: color-mix(in oklch, var(--accent) 18%, var(--surface));
   color: var(--accent-strong);
+}
+
+/* 无外链的本地资料库来源：外观同徽标，但不可点击、无 hover 态。 */
+.markdown-body span.citation-ref--plain {
+  cursor: default;
 }
 
 .markdown-body blockquote {
@@ -351,7 +408,6 @@
   border-radius: 12px;
   background: color-mix(in oklch, var(--surface-muted) 72%, var(--surface));
   color: var(--ink-soft);
-  scrollbar-width: thin;
   tab-size: 2;
 }
 

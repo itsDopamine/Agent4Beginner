@@ -4,17 +4,18 @@
  * 聊天消息组件：用户消息右对齐，助手消息直接排版在画布上。
  * 助手消息底部常驻展示来源卡片，并提供复制/重新生成操作。
  */
-import {memo, useEffect, useMemo, useRef, useState} from "react";
+import {createElement, memo, useEffect, useMemo, useRef, useState} from "react";
+import type {ComponentProps, ComponentType} from "react";
 import Image from "next/image";
-import {Check, Copy, Loader2, RotateCcw} from "lucide-react";
-import ReactMarkdown from "react-markdown";
-import remarkGfm from "remark-gfm";
+import {Bookmark, Check, ChevronDown, Copy, Loader2, RotateCcw} from "lucide-react";
+import {Streamdown, defaultRemarkPlugins} from "streamdown/core";
+import type {Components, ExtraProps} from "streamdown";
 import {AGENTS, DEFAULT_AGENT, isAgentKey} from "@/config/agents";
 import {AgentGlyph} from "@/components/chat/AgentPicker";
 import {ProcessPanel} from "@/components/chat/ProcessPanel";
 import {SourceList} from "@/components/chat/SourceList";
 import {formatMessageTime, formatTokenCount} from "@/utils/format";
-import {buildCitationDisplayMap, collectCitedSources, remarkCitations} from "@/utils/citations";
+import {buildCitationDisplayMap, buildCitationLinks, collectCitedSources, CITATION_TITLE_PREFIX, remarkCitations} from "@/utils/citations";
 import type {AgentKey, Message} from "@/types/chat";
 import styles from "./ChatMessage.module.css";
 import {cx} from "@/utils/classes";
@@ -48,50 +49,111 @@ function fallbackCopyText(text: string): boolean {
 }
 
 /**
- * 正文 markdown 渲染：只依赖定稿后的 content/displayMap，用 memo 隔离。
- * 流式期间改用纯文本，避免每个 token 都重新解析整段 markdown（O(n²) 卡顿）。
+ * Streamdown 默认给每个标签注入 Tailwind class 与 shadcn 设计变量，项目用的是
+ * 手账风 CSS Modules（.markdown-body 后代选择器）。这里按标签名生成"剥离 className"
+ * 的透传组件：保留 Streamdown 的流式分块 memo 与未闭合语法补齐，样式交回我们的 CSS。
+ * 组件引用必须稳定（放模块顶层），否则每次 render 新引用会击穿 Streamdown 的 memo。
+ */
+type PlainProps = Record<string, unknown> & {children?: React.ReactNode};
+
+function plain(tag: string): ComponentType<PlainProps> {
+    return function Plain(props: PlainProps) {
+        // 有意丢掉 Streamdown 注入的 className/node，样式交回手账风 CSS。
+        const {className, node, children, ...rest} = props;
+        void className;
+        void node;
+        return createElement(tag, rest, children);
+    };
+}
+
+type AnchorProps = ComponentProps<"a"> & ExtraProps;
+
+const PLAIN_TAGS = [
+    "ol", "li", "ul", "hr", "strong", "h1", "h2", "h3", "h4", "h5", "h6",
+    "table", "thead", "tbody", "tr", "th", "td", "blockquote", "code",
+    "img", "pre", "sup", "sub", "p", "section", "div", "span", "em", "del",
+] as const;
+
+// 静态构造一次，避免每次 render 生成新组件引用。
+const PLAIN_COMPONENTS: Components = Object.fromEntries(
+    PLAIN_TAGS.map((tag) => [tag, plain(tag)])
+) as Components;
+
+/**
+ * 正文 markdown 渲染：用 Streamdown 做流式优化（块级 memo + remend 补齐未闭合语法），
+ * 通过 components 覆盖剥离其默认 Tailwind 样式，沿用项目手账风 CSS。
+ * 引用徽标由 remarkCitations 生成锚点，a 标签单独渲染以套用手账风样式。
  */
 const MarkdownBody = memo(function MarkdownBody({
     content,
-    displayMap,
-    messageId,
+    links,
+    streaming,
 }: {
     content: string;
-    displayMap: Map<number, number>;
-    messageId: string;
+    links: Map<number, import("@/utils/citations").CitationLink>;
+    streaming: boolean;
 }) {
+    // 传自定义 remarkPlugins 会覆盖 Streamdown 默认的 GFM 插件（表格/删除线等失效），
+    // 必须把默认插件一并展开，再追加引用插件。数组与工厂都需稳定引用避免击穿 memo。
     const remarkPlugins = useMemo(
-        () => [remarkGfm, () => remarkCitations(displayMap, messageId)],
-        [displayMap, messageId]
+        () => [...Object.values(defaultRemarkPlugins), () => remarkCitations(links)],
+        [links]
+    );
+    const components = useMemo<Components>(
+        () => ({
+            ...PLAIN_COMPONENTS,
+            a: (props: AnchorProps) => {
+                const {href, children, node, ...rest} = props;
+                // Streamdown 不把 mdast 的 hProperties 展开到顶层 props，但 hast
+                // node.properties.title 可靠透传；引用徽标由 remarkCitations 注入带前缀的 title，
+                // 据此识别（className 不透传，不能靠它判断）。
+                const nodeProps = (node as {properties?: Record<string, unknown>} | undefined)?.properties ?? {};
+                const rawTitle = typeof nodeProps.title === "string" ? nodeProps.title : "";
+                if (rawTitle.startsWith(CITATION_TITLE_PREFIX)) {
+                    const body = rawTitle.slice(CITATION_TITLE_PREFIX.length);
+                    const plain = body.startsWith("plain|");
+                    const title = body.slice(body.indexOf("|") + 1);
+                    // 无外链的本地资料库来源：不可点击徽标，hover 显示来源信息。
+                    if (plain) {
+                        return (
+                            <span className={cx(styles, "citation-ref", "citation-ref--plain")} title={title}>
+                                {children}
+                            </span>
+                        );
+                    }
+                    // 有外链：手账风徽标，新窗口打开原文。
+                    return (
+                        <a
+                            href={href}
+                            className={cx(styles, "citation-ref")}
+                            title={title}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                        >
+                            {children}
+                        </a>
+                    );
+                }
+                return (
+                    <a href={href} target="_blank" rel="noopener noreferrer" {...rest}>
+                        {children}
+                    </a>
+                );
+            },
+        }),
+        []
     );
     return (
         <div className={cx(styles, "markdown-body")}>
-            <ReactMarkdown
+            <Streamdown
+                mode={streaming ? "streaming" : "static"}
+                isAnimating={streaming}
                 remarkPlugins={remarkPlugins}
-                components={{
-                    a: ({href, children}) => {
-                        // 引用徽标是指向来源卡片的锚点，不按外链处理。
-                        if (href?.startsWith("#source-")) {
-                            return (
-                                <a
-                                    href={href}
-                                    className={cx(styles, "citation-ref")}
-                                    title="跳转到参考来源"
-                                >
-                                    {children}
-                                </a>
-                            );
-                        }
-                        return (
-                            <a href={href} target="_blank" rel="noopener noreferrer">
-                                {children}
-                            </a>
-                        );
-                    },
-                }}
+                components={components}
+                urlTransform={(url) => url}
             >
                 {content}
-            </ReactMarkdown>
+            </Streamdown>
         </div>
     );
 });
@@ -112,8 +174,18 @@ export const ChatMessage = memo(function ChatMessage({
     // 参考来源由模型在正文里的 [n] 引用驱动：没引用就不显示。
     // 正文还在流式输出时不展示来源区，避免引用未定稿时卡片提前出现、序号跳动。
     const sources = isUser || streaming ? [] : collectCitedSources(message);
-    // 展示序号按正文引用顺序重编，正文徽标与来源卡片共用，消除跳号。
-    const displayMap = buildCitationDisplayMap(message);
+    // 展示序号按正文引用顺序重编，来源卡片用它显示连续序号，消除跳号。
+    // 传最小对象并精确声明依赖，避免每个 token 都让 Map 重建、击穿下游 memo。
+    const displayMap = useMemo(
+        () => buildCitationDisplayMap({content: message.content, steps: message.steps}),
+        [message.content, message.steps]
+    );
+    // 正文引用徽标的外链信息：有 url 跳原文、无 url 显示来源提示。
+    // 只在定稿（非流式）时计算——流式期间不展示来源，徽标也不该提前成型。
+    const citationLinks = useMemo(
+        () => buildCitationLinks({content: message.content, steps: message.steps}),
+        [message.content, message.steps]
+    );
     // 历史消息可能带旧模式 key（如改名前的 lore）；非法值回退到默认，避免 AGENTS[key] 为 undefined 导致整页崩溃
     const agentKey: AgentKey = isAgentKey(message.agent) ? message.agent : DEFAULT_AGENT;
     const agentConfig = AGENTS[agentKey];
@@ -121,6 +193,7 @@ export const ChatMessage = memo(function ChatMessage({
         !isUser && (streaming || Boolean(message.content) || Boolean(canRegenerate));
 
     const [copied, setCopied] = useState(false);
+    const [sourcesOpen, setSourcesOpen] = useState(false);
     const copyTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
     useEffect(() => {
@@ -185,15 +258,11 @@ export const ChatMessage = memo(function ChatMessage({
                     )}
                     {isUser ? (
                         <p className={cx(styles, "message__text")}>{message.content}</p>
-                    ) : streaming ? (
-                        // 流式期间直接渲染纯文本：每个 token 都重新解析整段 markdown 会造成 O(n²) 卡顿。
-                        // 定稿后再切回 MarkdownBody（含引用徽标），兼顾流畅度与最终排版。
-                        <p className={cx(styles, "message__text")}>{String(message.content || "")}</p>
                     ) : (
                         <MarkdownBody
                             content={String(message.content || "")}
-                            displayMap={displayMap}
-                            messageId={message.id}
+                            links={citationLinks}
+                            streaming={streaming}
                         />
                     )}
                 </div>
@@ -240,12 +309,29 @@ export const ChatMessage = memo(function ChatMessage({
                 </div>
                 {!isUser && sources.length > 0 && (
                     <div className={cx(styles, "sources-strip")}>
-                        <SourceList
-                            sources={sources}
-                            variant="strip"
-                            displayMap={displayMap}
-                            anchorPrefix={message.id}
-                        />
+                        <button
+                            type="button"
+                            className={cx(styles, "sources-toggle")}
+                            onClick={() => setSourcesOpen((prev) => !prev)}
+                            aria-expanded={sourcesOpen}
+                        >
+                            <Bookmark size={12} strokeWidth={1.8}/>
+                            <span className={cx(styles, "sources-toggle__title")}>参考来源</span>
+                            <span className={cx(styles, "sources-toggle__meta")}>{sources.length} 条</span>
+                            <ChevronDown
+                                size={13}
+                                className={cx(styles, "sources-toggle__chevron", sourcesOpen && "is-open")}
+                            />
+                        </button>
+                        {sourcesOpen && (
+                            <div className={cx(styles, "sources-strip__body")}>
+                                <SourceList
+                                    sources={sources}
+                                    variant="strip"
+                                    displayMap={displayMap}
+                                />
+                            </div>
+                        )}
                     </div>
                 )}
                 {showActions && (

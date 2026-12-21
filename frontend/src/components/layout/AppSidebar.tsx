@@ -6,6 +6,7 @@
  */
 import {useCallback, useEffect, useMemo, useRef, useState} from "react";
 import type {KeyboardEvent as ReactKeyboardEvent} from "react";
+import {useDebouncedCallback} from "use-debounce";
 import {Loader2, LogOut, Pencil, Plus, Search, Sparkles, Trash2, UserRound, X} from "lucide-react";
 import {IconButton} from "@/components/ui/IconButton";
 import {formatSessionTime, sessionGroupOf, startOfToday} from "@/utils/format";
@@ -69,7 +70,12 @@ export function AppSidebar({
     const [accountError, setAccountError] = useState("");
     const editingIdRef = useRef<string | null>(null);
     const editInputRef = useRef<HTMLInputElement>(null);
-    const debounceRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+    // 搜索防抖交给 use-debounce，避免手搓 timer 的清理与竞态管理。
+    const commitSearch = useDebouncedCallback(
+        (keyword: string) => onSessionQueryChange(keyword),
+        SEARCH_DEBOUNCE_MS
+    );
 
     useEffect(() => {
         if (!open) return;
@@ -79,12 +85,6 @@ export function AppSidebar({
         window.addEventListener("keydown", handleKeyDown);
         return () => window.removeEventListener("keydown", handleKeyDown);
     }, [open, onClose]);
-
-    useEffect(() => {
-        return () => {
-            if (debounceRef.current) clearTimeout(debounceRef.current);
-        };
-    }, []);
 
     useEffect(() => {
         if (!renameError) return;
@@ -107,15 +107,13 @@ export function AppSidebar({
     const handleQueryChange = (value: string) => {
         setQuery(value);
         setRenameError("");
-        if (debounceRef.current) clearTimeout(debounceRef.current);
         const keyword = value.trim();
         if (!keyword) {
+            commitSearch.cancel();
             onSessionQueryChange("");
             return;
         }
-        debounceRef.current = setTimeout(() => {
-            onSessionQueryChange(keyword);
-        }, SEARCH_DEBOUNCE_MS);
+        commitSearch(keyword);
     };
 
     const today = useMemo(() => startOfToday(), []);

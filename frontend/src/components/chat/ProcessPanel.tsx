@@ -180,7 +180,8 @@ function buildSegments(steps: ProcessStep[], groups: ThoughtGroup[]): Segment[] 
 }
 
 export function ProcessPanel({message, processTitle, processRunningTitle}: ProcessPanelProps) {
-    const [open, setOpen] = useState(Boolean(message.streaming));
+    // null = 跟随生成状态：生成中展开、结束自动折叠；用户手动点过则固定其选择。
+    const [manualOpen, setManualOpen] = useState<boolean | null>(null);
     const steps = message.steps ?? [];
     const thinking = message.thinking ?? "";
     const groups = message.thoughtGroups ?? [];
@@ -188,9 +189,11 @@ export function ProcessPanel({message, processTitle, processRunningTitle}: Proce
     const hasThinking = thinking.trim().length > 0;
     const hasGroups = groups.some((group) => group.text.trim().length > 0);
 
-    if (!hasSteps && !hasThinking && !hasGroups) return null;
-
     const running = Boolean(message.streaming) || steps.some((step) => step.status === "running");
+    const open = manualOpen ?? running;
+    const toggleOpen = () => setManualOpen(!open);
+
+    if (!hasSteps && !hasThinking && !hasGroups) return null;
     const summaryParts: string[] = [];
     if (hasSteps) summaryParts.push(`${steps.length} 步`);
     if (hasThinking || hasGroups) summaryParts.push("含思考");
@@ -200,7 +203,7 @@ export function ProcessPanel({message, processTitle, processRunningTitle}: Proce
             <button
                 type="button"
                 className={cx(styles, "process__toggle")}
-                onClick={() => setOpen((prev) => !prev)}
+                onClick={toggleOpen}
                 aria-expanded={open}
             >
                 {running ? (

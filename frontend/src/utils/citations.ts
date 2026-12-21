@@ -10,6 +10,10 @@ import type {Message, ProcessSource} from "@/types/chat";
 // 与后端 shared/capabilities/citations.py 保持同一规则。
 const CITATION_PATTERN = /\[(\d+)\]|【(\d+)】/g;
 
+// 引用徽标 title 前缀：a 组件据此在 hast node.properties.title 上识别徽标，
+// 避免依赖未被 Streamdown 透传的 className。以私有区字符开头，避免与普通链接撞车。
+export const CITATION_TITLE_PREFIX = "\uE000citation\uE000";
+
 /** 提取正文里出现过的引用编号，按首次出现顺序去重。 */
 export function parseCitedRefs(content: string): Set<number> {
     const refs = new Set<number>();
@@ -23,8 +27,11 @@ export function parseCitedRefs(content: string): Set<number> {
     return refs;
 }
 
+/** 引用解析所需的最小消息形状：定稿消息与流式节流快照都能传入。 */
+type CitationSource = Pick<Message, "content" | "steps">;
+
 /** 正文里被引用、且能在步骤来源里找到的 ref，按正文首次出现顺序去重。 */
-function citedRefsInOrder(message: Message): number[] {
+function citedRefsInOrder(message: CitationSource): number[] {
     if (!message.steps || !message.content) return [];
     const cited = parseCitedRefs(message.content);
     if (cited.size === 0) return [];
@@ -61,9 +68,72 @@ export function collectCitedSources(message: Message): ProcessSource[] {
  * ref → 展示序号：按正文引用顺序重编为 1..N，避免跳号。
  * 正文徽标与来源卡片共用这张表，序号连续但内部仍以 ref 关联。
  */
-export function buildCitationDisplayMap(message: Message): Map<number, number> {
+export function buildCitationDisplayMap(message: CitationSource): Map<number, number> {
     const map = new Map<number, number>();
     citedRefsInOrder(message).forEach((ref, index) => map.set(ref, index + 1));
+    return map;
+}
+
+/**
+ * 正文引用徽标的跳转信息：ref → 展示序号 + 外链 + hover 提示。
+ * 有 url 的来源（web_search）徽标直接跳外链；无 url 的本地资料库来源只做提示，
+ * 不生成锚点——正文不再依赖来源卡片在 DOM 中存在，这是虚拟滚动的前提。
+ */
+export interface CitationLink {
+    display: number;
+    href?: string;
+    title: string;
+}
+
+/**
+ * 搜索摘要纯文本化兜底：剥离混入的 Markdown 图片/链接语法、裸 URL 与控制字符。
+ * 后端入库时已清洗一次（shared/text.py 同一套规则），这里再兜底一层，供来源卡片
+ * 与正文引用徽标 hover 共用，避免两处重复实现。
+ */
+export function cleanSnippet(raw: string): string {
+    let text = raw;
+    text = text.replace(/!\[[^\]]*\]\([^)]*\)/g, " ");
+    text = text.replace(/\[([^\]]+)\]\([^)]*\)/g, "$1");
+    text = text.replace(/!\[[^\]]*\([^)\s]*/g, " ");
+    let previous: string;
+    do {
+        previous = text;
+        text = text.replace(/\]\([^)\s]*/g, " ").replace(/!\[/g, " ");
+    } while (text !== previous);
+    text = text.replace(/https?:\/\/[^\s<>"'，。；）】]+/g, " ");
+    text = text.replace(/[\[\]!()<>]/g, " ").replace(/[\u0000-\u001f\u007f]/g, " ");
+    return text.replace(/\s+/g, " ").trim();
+}
+
+// 引用徽标 hover 摘要的最大长度，避免长 snippet 撑爆 title 提示。
+const CITATION_TITLE_SNIPPET_CHARS = 80;
+
+function citationTitle(source: ProcessSource): string {
+    const parts = [source.source];
+    const snippet = source.snippet ? cleanSnippet(source.snippet) : "";
+    if (snippet) {
+        parts.push(
+            snippet.length > CITATION_TITLE_SNIPPET_CHARS
+                ? `${snippet.slice(0, CITATION_TITLE_SNIPPET_CHARS)}…`
+                : snippet
+        );
+    }
+    if (typeof source.page === "number" && source.page > 0) parts.push(`第 ${source.page} 页`);
+    return parts.join(" · ");
+}
+
+/** 按正文引用顺序构建 ref → 外链信息，供 remark 插件生成引用徽标。 */
+export function buildCitationLinks(message: CitationSource): Map<number, CitationLink> {
+    const sources = collectCitedSources(message as Message);
+    const map = new Map<number, CitationLink>();
+    sources.forEach((source, index) => {
+        if (typeof source.ref !== "number") return;
+        map.set(source.ref, {
+            display: index + 1,
+            href: source.url,
+            title: citationTitle(source),
+        });
+    });
     return map;
 }
 
@@ -72,21 +142,13 @@ interface MdastNode {
     type: string;
     value?: string;
     url?: string;
+    data?: {hProperties?: Record<string, string>};
     children?: MdastNode[];
 }
 
 const SKIP_TYPES = new Set(["code", "inlineCode", "link", "linkReference", "definition"]);
 
-/**
- * 来源锚点 id：带上消息 id 保证同一会话多条消息各自唯一，
- * 否则多个回答都从 source-1 开始，点击引用只会跳到第一条消息的卡片。
- */
-export function sourceAnchorId(messageId: string, display: number): string {
-    const safeId = (messageId || "msg").replace(/[^A-Za-z0-9_-]/g, "_");
-    return `source-${safeId}-${display}`;
-}
-
-function splitCitationText(node: MdastNode, displayMap: Map<number, number>, anchorPrefix: string): MdastNode[] {
+function splitCitationText(node: MdastNode, links: Map<number, CitationLink>): MdastNode[] {
     const value = node.value ?? "";
     const result: MdastNode[] = [];
     const re = new RegExp(CITATION_PATTERN.source, "g");
@@ -97,15 +159,24 @@ function splitCitationText(node: MdastNode, displayMap: Map<number, number>, anc
             result.push({type: "text", value: value.slice(last, match.index)});
         }
         const ref = Number(match[1] ?? match[2]);
-        const display = displayMap.get(ref);
-        if (display === undefined) {
+        const link = links.get(ref);
+        if (!link) {
             // 模型引用了不存在的编号（或来源未收集到）：保留原文，不生成死链。
             result.push({type: "text", value: match[0]});
         } else {
+            // 有外链跳原文；无外链（本地资料库来源）由 a 组件渲染成不可点击徽标。
+            // title 用固定前缀标记引用徽标：Streamdown 不把 hProperties 展开到顶层 props，
+            // 但 hast node.properties.title 可靠透传，a 组件据此识别（className 不可靠）。
+            const plain = !link.href;
             result.push({
                 type: "link",
-                url: `#${sourceAnchorId(anchorPrefix, display)}`,
-                children: [{type: "text", value: String(display)}],
+                url: link.href ?? "#",
+                data: {
+                    hProperties: {
+                        title: `${CITATION_TITLE_PREFIX}${plain ? "plain|" : "link|"}${link.title}`,
+                    },
+                },
+                children: [{type: "text", value: String(link.display)}],
             });
         }
         last = match.index + match[0].length;
@@ -116,15 +187,15 @@ function splitCitationText(node: MdastNode, displayMap: Map<number, number>, anc
     return result;
 }
 
-function transformChildren(children: MdastNode[], displayMap: Map<number, number>, anchorPrefix: string): MdastNode[] {
+function transformChildren(children: MdastNode[], links: Map<number, CitationLink>): MdastNode[] {
     const result: MdastNode[] = [];
     for (const node of children) {
         if (node.type === "text" && typeof node.value === "string") {
-            result.push(...splitCitationText(node, displayMap, anchorPrefix));
+            result.push(...splitCitationText(node, links));
             continue;
         }
         if (node.children && !SKIP_TYPES.has(node.type)) {
-            node.children = transformChildren(node.children, displayMap, anchorPrefix);
+            node.children = transformChildren(node.children, links);
         }
         result.push(node);
     }
@@ -132,14 +203,15 @@ function transformChildren(children: MdastNode[], displayMap: Map<number, number
 }
 
 /**
- * remark 插件：把正文里的 [n] / 【n】转成指向来源卡片的锚点链接。
- * 展示序号按正文引用顺序重编（displayMap），与来源卡片序号一致，避免跳号；
+ * remark 插件：把正文里的 [n] / 【n】转成引用徽标。
+ * 有外链跳原文、无外链则 hover 显示来源信息；都不再依赖来源卡片在 DOM 中存在，
+ * 因此消息列表可虚拟化。展示序号按正文引用顺序重编（links），与卡片序号一致。
  * 代码块与已有链接内的文本不动。
  */
-export function remarkCitations(displayMap: Map<number, number>, anchorPrefix: string) {
+export function remarkCitations(links: Map<number, CitationLink>) {
     return (tree: Root) => {
         tree.children = transformChildren(
-            tree.children as MdastNode[], displayMap, anchorPrefix
+            tree.children as MdastNode[], links
         ) as Root["children"];
     };
 }

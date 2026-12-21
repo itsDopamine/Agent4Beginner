@@ -1,6 +1,10 @@
 "use client";
 
-import {useCallback, useEffect, useMemo, useRef, useState} from "react";
+/* eslint-disable react-hooks/refs -- 虚拟列表使用 TanStack Virtual 官方 API（containerRef /
+   measureElement / getVirtualItems），这些 ref 需在 render 期读取以驱动测量与定位，
+   React Compiler lint 无法识别该延迟测量模式。本文件自身已无 useRef，不会掩盖真实 ref 误用。 */
+
+import {useCallback, useMemo, useState} from "react";
 import dynamic from "next/dynamic";
 import {ArrowDown, Loader2} from "lucide-react";
 import {ChatInput} from "@/components/chat/ChatInput";
@@ -12,6 +16,7 @@ import {EmptyState} from "@/components/layout/EmptyState";
 import {AppSidebar} from "@/components/layout/AppSidebar";
 import {WorkspaceHeader} from "@/components/layout/WorkspaceHeader";
 import {useChat} from "@/hooks/useChat";
+import {useChatAutoScroll} from "@/hooks/useChatAutoScroll";
 import {AGENTS, DEFAULT_AGENT, isAgentKey} from "@/config/agents";
 import {collectCitedSources} from "@/utils/citations";
 import styles from "./HomeClient.module.css";
@@ -31,8 +36,6 @@ const ChatMessage = dynamic(
         ),
     }
 );
-
-const NEAR_BOTTOM_THRESHOLD = 80;
 
 // 顶栏统计：只数本次会话里被正文 [n] 实际引用过的来源，与回答下方的来源区口径一致。
 function countSessionSources(messages: ReturnType<typeof useChat>["messages"]): number {
@@ -98,11 +101,7 @@ export function HomeClient() {
     }, [messages]);
     // 空会话没有「已生效模式」：选什么模式就是本次要用的模式，不该提示待生效。
     const modeChanged = messages.length > 0 && appliedAgent !== activeAgent;
-    const scrollRef = useRef<HTMLElement>(null);
-    const isNearBottomRef = useRef(true);
-    const forceScrollRef = useRef(true);
-    const lastScrollTopRef = useRef(0);
-    const [isNearBottom, setIsNearBottom] = useState(true);
+    const {scrollRef, virtualizer, pinned, onScroll, resetFollow, scrollToLatest} = useChatAutoScroll(messages, threadId);
     const [sidebarOpen, setSidebarOpen] = useState(false);
     const [authOpen, setAuthOpen] = useState(false);
     const [authMode, setAuthMode] = useState<AuthMode>("login");
@@ -118,67 +117,10 @@ export function HomeClient() {
     }, []);
     const closeAuth = useCallback(() => setAuthOpen(false), []);
 
-    const scrollToBottom = useCallback((smooth = false) => {
-        const element = scrollRef.current;
-        if (!element) return;
-        const prefersReducedMotion =
-            typeof window !== "undefined" &&
-            window.matchMedia("(prefers-reduced-motion: reduce)").matches;
-        element.scrollTo({
-            top: element.scrollHeight,
-            behavior: smooth && !prefersReducedMotion ? "smooth" : "auto",
-        });
-    }, []);
-
-    const resetScrollFollow = useCallback(() => {
-        forceScrollRef.current = true;
-        isNearBottomRef.current = true;
-        setIsNearBottom(true);
-    }, []);
-
+    // 回到最新：平滑滚动到最新并恢复跟随。
     const handleScrollToBottom = useCallback(() => {
-        scrollToBottom(true);
-        isNearBottomRef.current = true;
-        setIsNearBottom(true);
-    }, [scrollToBottom]);
-
-    const handleScroll = useCallback(() => {
-        const element = scrollRef.current;
-        if (!element) return;
-        const currentTop = element.scrollTop;
-        const previousTop = lastScrollTopRef.current;
-        lastScrollTopRef.current = currentTop;
-        const distance = element.scrollHeight - currentTop - element.clientHeight;
-        if (distance <= NEAR_BOTTOM_THRESHOLD) {
-            if (!isNearBottomRef.current) {
-                isNearBottomRef.current = true;
-                setIsNearBottom(true);
-            }
-            return;
-        }
-        // 只有用户主动向上滚动才暂停跟随；程序化滚动触发的 scroll 事件在内容增高后
-        // 可能暂时超出阈值，不能据此关闭跟随。
-        if (currentTop < previousTop - 1 && isNearBottomRef.current) {
-            isNearBottomRef.current = false;
-            setIsNearBottom(false);
-        }
-    }, []);
-
-    // 仅当用户位于底部附近（或强制回到底部）时才跟随新内容，向上滚动后暂停跟随。
-    useEffect(() => {
-        if (loadingHistory) return;
-        const element = scrollRef.current;
-        if (!element) return;
-        // 用户已向上滚动但 scroll 事件尚未处理时，不要抢先把视图拉回底部
-        if (!forceScrollRef.current && element.scrollTop < lastScrollTopRef.current - 1) {
-            return;
-        }
-        if (forceScrollRef.current || isNearBottomRef.current) {
-            forceScrollRef.current = false;
-            element.scrollTop = element.scrollHeight;
-            lastScrollTopRef.current = element.scrollTop;
-        }
-    }, [messages, loadingHistory, threadId]);
+        scrollToLatest();
+    }, [scrollToLatest]);
 
     const handleAgentChange = useCallback(
         (agent: AgentKey) => {
@@ -189,42 +131,43 @@ export function HomeClient() {
 
     const handleSelectSessionClick = useCallback(
         (targetThreadId: string) => {
-            resetScrollFollow();
+            resetFollow();
             handleSelectSession(targetThreadId);
         },
-        [handleSelectSession, resetScrollFollow]
+        [handleSelectSession, resetFollow]
     );
 
     const handleNewChatClick = useCallback(() => {
-        resetScrollFollow();
+        resetFollow();
         handleNewChat();
-    }, [handleNewChat, resetScrollFollow]);
+    }, [handleNewChat, resetFollow]);
 
     const confirmDeleteSession = useCallback(
         (targetThreadId: string) => {
             if (!window.confirm("删除这条历史会话？删除后聊天记录将无法恢复。")) return;
-            if (targetThreadId === threadId) resetScrollFollow();
+            if (targetThreadId === threadId) resetFollow();
             void handleDeleteSession(targetThreadId);
         },
-        [handleDeleteSession, resetScrollFollow, threadId]
+        [handleDeleteSession, resetFollow, threadId]
     );
 
     const handleSendMessage = useCallback(
         (text: string, file?: File) => {
-            forceScrollRef.current = true;
+            // 恢复跟随：用户即使正停在历史消息，新提问也应跳回底部看回答。
+            resetFollow();
             void handleSend(text, file);
         },
-        [handleSend]
+        [handleSend, resetFollow]
     );
 
     const handleRegenerateMessage = useCallback(() => {
-        forceScrollRef.current = true;
+        resetFollow();
         void handleRegenerate();
-    }, [handleRegenerate]);
+    }, [handleRegenerate, resetFollow]);
 
-    const showScrollButton = !isNearBottom && messages.length > 0 && !loadingHistory;
+    const showScrollButton = !pinned && messages.length > 0 && !loadingHistory;
     // 用户停在上面且仍在生成时，用小红点提示有新内容
-    const hasNewContent = !isNearBottom && processing;
+    const hasNewContent = !pinned && processing;
 
     return (
         <div className={`${cx(styles, "app-shell")} theme-app`}>
@@ -281,18 +224,18 @@ export function HomeClient() {
                     <main
                         className={cx(styles, "workspace-main")}
                         ref={scrollRef}
-                        onScroll={handleScroll}
+                        onScroll={onScroll}
                     >
-                        <div className={cx(styles, "chat-column")}>
-                            {loadingHistory ? (
-                                <div className={cx(styles, "history-loading")} role="status">
-                                    <Loader2 size={16} className="animate-spin"/>
-                                    <span>正在翻开这段会话…</span>
-                                </div>
-                            ) : messages.length === 0 ? (
-                                <EmptyState config={config}/>
-                            ) : (
-                                <div className={cx(styles, "message-list")}>
+                        {loadingHistory ? (
+                            <div className={cx(styles, "history-loading")} role="status">
+                                <Loader2 size={16} className="animate-spin"/>
+                                <span>正在翻开这段会话…</span>
+                            </div>
+                        ) : messages.length === 0 ? (
+                            <EmptyState config={config}/>
+                        ) : (
+                            <>
+                                <div className={cx(styles, "chat-column")}>
                                     <div className={cx(styles, "conversation-divider")}>
                                         <span className={cx(styles, "conversation-divider__label")}>
                                             <AgentGlyph icon={config.icon} size={12}/>
@@ -300,7 +243,14 @@ export function HomeClient() {
                                             {activeTitle ? ` · ${activeTitle}` : ""}
                                         </span>
                                     </div>
-                                    {messages.map((message, index) => {
+                                </div>
+                                <div
+                                    ref={virtualizer.containerRef}
+                                    className={cx(styles, "virtual-container")}
+                                >
+                                    {virtualizer.getVirtualItems().map((virtualItem) => {
+                                        const index = virtualItem.index;
+                                        const message = messages[index];
                                         const isLastAssistant =
                                             message.role === "assistant" &&
                                             index === messages.length - 1 &&
@@ -309,23 +259,29 @@ export function HomeClient() {
                                             ? message.agent
                                             : DEFAULT_AGENT;
                                         return (
-                                            <ChatMessage
-                                                key={message.id}
-                                                message={message}
-                                                typingLabel={AGENTS[messageAgent].typingLabel}
-                                                imageAlt={AGENTS[messageAgent].imageAlt}
-                                                canRegenerate={
-                                                    AGENTS[messageAgent].supportsRegenerate &&
-                                                    !processing &&
-                                                    isLastAssistant
-                                                }
-                                                onRegenerate={handleRegenerateMessage}
-                                            />
+                                            <div
+                                                key={virtualItem.key}
+                                                ref={virtualizer.measureElement}
+                                                data-index={index}
+                                                className={cx(styles, "virtual-row")}
+                                            >
+                                                <ChatMessage
+                                                    message={message}
+                                                    typingLabel={AGENTS[messageAgent].typingLabel}
+                                                    imageAlt={AGENTS[messageAgent].imageAlt}
+                                                    canRegenerate={
+                                                        AGENTS[messageAgent].supportsRegenerate &&
+                                                        !processing &&
+                                                        isLastAssistant
+                                                    }
+                                                    onRegenerate={handleRegenerateMessage}
+                                                />
+                                            </div>
                                         );
                                     })}
                                 </div>
-                            )}
-                        </div>
+                            </>
+                        )}
                     </main>
 
                     {showScrollButton && (
