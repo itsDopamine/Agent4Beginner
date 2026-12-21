@@ -142,7 +142,15 @@ export function ChatWorkspace() {
                         </div>
                     </div>
                 )}
-                <main className={cx(styles, "workspace-main")} ref={scrollRef} onScroll={onScroll}>
+                <main
+                    className={cx(
+                        styles,
+                        "workspace-main",
+                        messages.length === 0 && "workspace-main--empty"
+                    )}
+                    ref={scrollRef}
+                    onScroll={onScroll}
+                >
                     {loadingHistory ? (
                         <div className={cx(styles, "history-loading")} role="status">
                             <Loader2 size={16} className="animate-spin"/>
