@@ -49,6 +49,10 @@ class UsernameTakenError(ValueError):
     """用户名已被占用。"""
 
 
+class PasswordMismatchError(ValueError):
+    """当前密码不正确。"""
+
+
 def _env_bool(name: str, default: bool = False) -> bool:
     raw = os.getenv(name)
     if raw is None:
@@ -325,8 +329,79 @@ class AccountStore:
                 (_hash_token(token),),
             )
 
+    def rename(self, account_id: str, username: str) -> dict[str, Any]:
+        """修改用户名，返回更新后的账号信息；格式/占用冲突抛出对应异常。"""
+        display, key = _normalize_username(username)
+        created_at = 0
+        with self._connect() as con:
+            with self._transaction(con):
+                row = con.execute(
+                    "SELECT username, username_key, password_hash, created_at "
+                    "FROM accounts WHERE id = ?",
+                    (account_id,),
+                ).fetchone()
+                if row is None:
+                    raise AuthValidationError("账号不存在，请重新登录")
+                # 大小写/归一化后与自身相同视为未改动，直接返回
+                if row["username_key"] == key:
+                    return _public_account(
+                        {
+                            "id": account_id,
+                            "username": row["username"],
+                            "created_at": row["created_at"],
+                        }
+                    )
+                taken = con.execute(
+                    "SELECT 1 FROM accounts WHERE username_key = ? AND id != ?",
+                    (key, account_id),
+                ).fetchone()
+                if taken is not None:
+                    raise UsernameTakenError("用户名已被占用")
+                con.execute(
+                    "UPDATE accounts SET username = ?, username_key = ? WHERE id = ?",
+                    (display, key, account_id),
+                )
+                created_at = row["created_at"]
+        return {
+            "id": account_id,
+            "username": display,
+            "created_at": created_at,
+        }
+
+    def change_password(
+        self, account_id: str, current_password: str, new_password: str
+    ) -> None:
+        """校验当前密码后更新密码哈希；当前登录 token 保持有效。"""
+        _validate_password(new_password)
+        with self._connect() as con:
+            with self._transaction(con):
+                row = con.execute(
+                    "SELECT password_hash FROM accounts WHERE id = ?", (account_id,)
+                ).fetchone()
+                if row is None:
+                    raise AuthValidationError("账号不存在，请重新登录")
+                if not verify_password(str(current_password or ""), row["password_hash"]):
+                    # 等时校验，避免通过响应耗时枚举账号
+                    verify_password(str(current_password or ""), _DUMMY_PASSWORD_HASH)
+                    raise PasswordMismatchError("当前密码不正确")
+                con.execute(
+                    "UPDATE accounts SET password_hash = ? WHERE id = ?",
+                    (hash_password(new_password), account_id),
+                )
+
 
 class AuthCredentials(BaseModel):
+    username: str = ""
+    password: str = ""
+
+
+class UsernameUpdate(BaseModel):
+    username: str = ""
+
+
+class PasswordUpdate(BaseModel):
+    current_password: str = ""
+    new_password: str = ""
     username: str = ""
     password: str = ""
 
@@ -401,6 +476,38 @@ def create_auth_router(
     async def auth_me(request: Request) -> dict[str, Any]:
         account = getattr(request.state, "account", None)
         return {"authenticated": account is not None, "user": account}
+
+    def _require_account(request: Request) -> dict[str, Any]:
+        account = getattr(request.state, "account", None)
+        if account is None:
+            raise HTTPException(status_code=401, detail="请先登录")
+        return account
+
+    @router.patch("/auth/me")
+    async def auth_rename(
+        payload: UsernameUpdate, request: Request
+    ) -> dict[str, Any]:
+        account = _require_account(request)
+        try:
+            user = account_store.rename(account["id"], payload.username)
+        except AuthValidationError as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        except UsernameTakenError as exc:
+            raise HTTPException(status_code=409, detail=str(exc)) from exc
+        return {"authenticated": True, "user": user}
+
+    @router.post("/auth/password")
+    async def auth_change_password(
+        payload: PasswordUpdate, request: Request
+    ) -> dict[str, Any]:
+        account = _require_account(request)
+        try:
+            account_store.change_password(
+                account["id"], payload.current_password, payload.new_password
+            )
+        except (AuthValidationError, PasswordMismatchError) as exc:
+            raise HTTPException(status_code=422, detail=str(exc)) from exc
+        return {"ok": True}
 
     @router.post("/auth/register")
     async def auth_register(

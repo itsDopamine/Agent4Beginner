@@ -111,6 +111,37 @@ class AccountStoreTests(TempDirMixin, unittest.TestCase):
         con.close()
         self.assertIsNone(self.store.resolve_session(token))
 
+    def test_rename_and_change_password(self):
+        account, _ = self.store.register("Alice", "secret123")
+        account_id = account["id"]
+
+        # 大小写不敏感改名；与自身归一相同视为未改动
+        renamed = self.store.rename(account_id, "ALICE")
+        self.assertEqual(renamed["username"], "Alice")
+        self.assertIsNotNone(self.store.authenticate("alice", "secret123"))
+
+        # 占用冲突
+        self.store.register("Bob", "secret456")
+        with self.assertRaises(ValueError) as ctx:
+            self.store.rename(account_id, "bob")
+        self.assertIn("已被占用", str(ctx.exception))
+
+        # 格式校验
+        with self.assertRaises(ValueError):
+            self.store.rename(account_id, "a")
+
+        # 改密码：当前密码错误不更新，正确才生效
+        with self.assertRaises(ValueError) as ctx:
+            self.store.change_password(account_id, "wrong", "newsecret")
+        self.assertIn("当前密码不正确", str(ctx.exception))
+        self.assertIsNone(self.store.authenticate("Alice", "newsecret"))
+        self.store.change_password(account_id, "secret123", "newsecret")
+        self.assertIsNone(self.store.authenticate("Alice", "secret123"))
+        self.assertIsNotNone(self.store.authenticate("Alice", "newsecret"))
+
+        # 改密码不改变账号 id 与注册时间
+        self.assertEqual(self.store.authenticate("Alice", "newsecret")["id"], account_id)
+
 
 class AuthFlowTests(TempDirMixin, unittest.TestCase):
     def setUp(self):
@@ -247,6 +278,66 @@ class AuthFlowTests(TempDirMixin, unittest.TestCase):
         self.assertEqual(wrong.status_code, 401)
         self.assertEqual(wrong.json()["detail"], "用户名或密码错误")
         self.assertIn(f"{SESSION_COOKIE_NAME}=", ok.headers["set-cookie"])
+
+    def test_rename_and_password_routes_require_login(self):
+        # 未登录时两条路由都返回 401
+        self.assertEqual(self.client.patch("/api/v1/auth/me", json={"username": "Bob"}).status_code, 401)
+        self.assertEqual(
+            self.client.post(
+                "/api/v1/auth/password",
+                json={"current_password": "x", "new_password": "secret999"},
+            ).status_code,
+            401,
+        )
+
+        register = self.client.post(
+            "/api/v1/auth/register",
+            json={"username": "Alice", "password": "secret123"},
+        )
+        account_id = register.json()["user"]["id"]
+
+        # 改名：成功后 identity 与 auth/me 都反映新用户名，账号 id 不变
+        renamed = self.client.patch("/api/v1/auth/me", json={"username": "Alice2"})
+        self.assertEqual(renamed.status_code, 200)
+        self.assertEqual(renamed.json()["user"]["username"], "Alice2")
+        self.assertEqual(renamed.json()["user"]["id"], account_id)
+        self.assertEqual(self.client.get("/api/v1/identity").json()["user"]["username"], "Alice2")
+
+        # 改名仍用旧 token；旧用户名不再能登录，新用户名可以
+        self.assertEqual(
+            TestClient(self.app).post(
+                "/api/v1/auth/login",
+                json={"username": "Alice", "password": "secret123"},
+            ).status_code,
+            401,
+        )
+        self.assertEqual(
+            TestClient(self.app).post(
+                "/api/v1/auth/login",
+                json={"username": "alice2", "password": "secret123"},
+            ).status_code,
+            200,
+        )
+
+        # 改密码：当前密码错误 422，正确后新密码可登录且当前 token 仍有效
+        wrong = self.client.post(
+            "/api/v1/auth/password",
+            json={"current_password": "bad", "new_password": "secret999"},
+        )
+        self.assertEqual(wrong.status_code, 422)
+        changed = self.client.post(
+            "/api/v1/auth/password",
+            json={"current_password": "secret123", "new_password": "secret999"},
+        )
+        self.assertEqual(changed.status_code, 200)
+        self.assertTrue(self.client.get("/api/v1/auth/me").json()["authenticated"])
+        self.assertEqual(
+            TestClient(self.app).post(
+                "/api/v1/auth/login",
+                json={"username": "Alice2", "password": "secret999"},
+            ).status_code,
+            200,
+        )
 
     def test_first_account_inherits_legacy_and_anonymous_data_once(self):
         other_db = self.make_temp_dir() / "genshin.db"
