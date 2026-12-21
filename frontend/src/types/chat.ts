@@ -1,6 +1,13 @@
 /**
- * 聊天相关类型定义
+ * 聊天相关类型定义。
+ * 纯数据结构（model/process/recipe）已抽到独立类型文件，这里 re-export 保持兼容；
+ * chat 专属类型（Message / AgentKey / 会话 / 请求 / 模式配置）仍定义在此。
  */
+import type {ProcessStep, ThoughtGroup} from "@/types/process";
+
+export type {ModelOption} from "@/types/model";
+export type {ProcessSource, ProcessStep, ProcessStepStatus, ThoughtGroup} from "@/types/process";
+export type {Recipe} from "@/types/recipe";
 
 export type MessageRole = "user" | "assistant" | "system";
 
@@ -41,72 +48,6 @@ export interface Message {
     agent?: AgentKey;
     // 实际处理该消息的模型名（历史从 checkpoint 还原，流式从 done 事件带出）
     model?: string;
-}
-
-export type ProcessStepStatus = "running" | "done" | "error" | "cancelled";
-
-/**
- * 一个思考批次：模型一次输出里的 reasoning 是整体思考，连同该次输出触发的一批工具
- * 调用构成一个批次。一段思考只展示一次，通过 toolIds 关联它触发的全部工具步骤，
- * 不把思考伪装成某一个步骤的私有说明。
- */
-export interface ThoughtGroup {
-    id: string;
-    text: string;
-    toolIds: string[];
-}
-
-export interface ProcessSource {
-    source: string;
-    location?: string;
-    snippet?: string;
-    url?: string;
-    docType?: string;
-    page?: number;
-    // 工具分配的全局唯一引用编号，与正文里的 [n] 对应；模型未引用则不展示。
-    ref?: number;
-}
-
-// Agent 工具调用步骤（对应后端 tool_start / tool_end 事件）
-export interface ProcessStep {
-    id: string;
-    name: string;
-    query?: string;
-    // agent 轨迹：完整调用参数、模型调用前的说明、工具返回原文，全部保留供展开查看。
-    args?: Record<string, unknown>;
-    // 该步骤所属的思考批次 id，对应 message.thoughtGroups[].id；思考本身不内嵌到步骤。
-    batchId?: string;
-    note?: string;
-    result?: string;
-    status: ProcessStepStatus;
-    durationMs?: number;
-    summary?: string;
-    sources?: ProcessSource[];
-    // 工具结果的结构化计数：总量与展示量，供面板提示"展示前 M 条"，避免解析文案
-    total?: number;
-    shown?: number;
-}
-
-export interface Recipe {
-    title: string;
-    score?: number;
-    reason?: string;
-    difficulty?: string;
-    url?: string;
-    steps?: string[];
-    seasonings?: string[];
-    cooking_time?: string;
-}
-
-// 后端 /api/v1/models 返回的可选模型项
-export interface ModelOption {
-    model: string;
-    type: string;
-    remaining: number;
-    total: number;
-    remaining_percent: number | null;
-    usage_percent: number | null;
-    expires_at: number | null;
 }
 
 // 历史会话摘要（由后端 /chat/sessions 统一返回，本地只记录当前选中的 thread_id）

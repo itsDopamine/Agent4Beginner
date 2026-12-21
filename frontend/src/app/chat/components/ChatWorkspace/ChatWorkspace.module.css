@@ -1,0 +1,287 @@
+/* HomeClient 组件样式（CSS Module，仅作用于本组件） */
+
+.app-shell {
+  display: flex;
+  height: 100vh;
+  height: 100dvh;
+  overflow: hidden;
+  background-color: var(--canvas);
+  background-image:
+  radial-gradient(56rem 34rem at 88% -8%, color-mix(in oklch, var(--accent) 10%, transparent), transparent 70%),
+  radial-gradient(44rem 30rem at 4% 108%, color-mix(in oklch, var(--herb) 8%, transparent), transparent 68%);
+  color: var(--ink);
+}
+
+.workspace {
+  flex: 1;
+  min-width: 0;
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+}
+
+.sidebar-scrim {
+  display: none;
+}
+
+@media (max-width: 900px) {
+  .sidebar-scrim {
+    display: block;
+    position: fixed;
+    inset: 0;
+    z-index: 80;
+    background: rgb(20 14 10 / 0.45);
+    backdrop-filter: blur(2px);
+    animation: scrim-in var(--duration-base) ease both;
+  }
+}
+
+@keyframes scrim-in {
+  from {
+    opacity: 0;
+  }
+  to {
+    opacity: 1;
+  }
+}
+
+.workspace-body {
+  position: relative;
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+}
+
+.workspace-main {
+  flex: 1;
+  min-height: 0;
+  overflow-y: auto;
+  overflow-anchor: none;
+  padding: 26px 28px 10px;
+}
+
+.chat-column {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+/* 虚拟列表：containerRef 承载总高度，每行绝对定位由 virtualizer 用 transform 摆放。 */
+.virtual-container {
+  position: relative;
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+.virtual-row {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 100%;
+}
+
+.history-loading {
+  margin: auto;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  padding: 48px 0;
+  font-size: 13px;
+  color: var(--ink-faint);
+}
+
+.message-list {
+  padding: 6px 0 14px;
+}
+
+/* 资料库连接提示条固定在滚动区上方，作为顶栏的轻量延伸 */
+.kb-strip-dock {
+  flex: 0 0 auto;
+  z-index: 20;
+  padding: 9px 28px;
+  border-bottom: 1px solid var(--line);
+  background: var(--surface);
+}
+
+/* 模式状态提示条（如资料库连接），由模式配置驱动显示 */
+.kb-strip {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  font-size: 11.5px;
+  line-height: 1.5;
+  color: var(--ink-soft);
+}
+
+.kb-strip__dot {
+  flex: none;
+  width: 7px;
+  height: 7px;
+  border-radius: 50%;
+  background: oklch(0.72 0.16 155);
+  box-shadow: 0 0 0 3px oklch(0.72 0.16 155 / 0.16);
+}
+
+.kb-strip__source {
+  color: var(--accent-strong);
+  font-weight: 700;
+}
+
+.conversation-divider {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  gap: 14px;
+  margin: 0 0 28px;
+  font-size: 10.5px;
+  font-weight: 600;
+  letter-spacing: 0.1em;
+  color: var(--ink-faint);
+}
+
+.conversation-divider::before,
+.conversation-divider::after {
+  content: "";
+  flex: 1;
+  height: 1px;
+  background: var(--line);
+}
+
+.conversation-divider__label {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  white-space: nowrap;
+  color: var(--ink-soft);
+}
+
+.conversation-divider__label svg {
+  color: var(--accent);
+}
+
+.message-skeleton {
+  display: flex;
+  gap: 12px;
+  margin-bottom: 28px;
+}
+
+.message-skeleton__avatar {
+  flex: none;
+  width: 30px;
+  height: 30px;
+  border-radius: 10px;
+  background: var(--surface-muted);
+}
+
+.message-skeleton__lines {
+  flex: 1;
+  height: 58px;
+  border-radius: 10px;
+  background: linear-gradient(
+  90deg,
+  var(--surface-muted) 0%,
+  color-mix(in oklch, var(--surface-muted) 55%, var(--surface)) 50%,
+  var(--surface-muted) 100%
+  );
+  background-size: 200% 100%;
+  animation: skeleton-shimmer 1.4s ease-in-out infinite;
+}
+
+@keyframes skeleton-shimmer {
+  from {
+    background-position: 100% 0;
+  }
+  to {
+    background-position: -100% 0;
+  }
+}
+
+.scroll-to-bottom {
+  position: absolute;
+  /* 右边缘对齐正文列右边缘，避免飘在视口最右侧 */
+  right: max(28px, calc((100% - 780px) / 2));
+  bottom: 14px;
+  z-index: 25;
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  padding: 7px 13px;
+  border: 1px solid var(--line-strong);
+  border-radius: 999px;
+  background: var(--surface);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+  line-height: 1.2;
+  cursor: pointer;
+  box-shadow: var(--shadow-md);
+  transition:
+  color var(--duration-fast) ease,
+  border-color var(--duration-fast) ease,
+  background var(--duration-fast) ease,
+  transform var(--duration-fast) var(--ease-out);
+}
+
+.scroll-to-bottom:hover {
+  color: var(--accent);
+  border-color: color-mix(in oklch, var(--accent) 38%, var(--line));
+  background: var(--accent-soft);
+  transform: translateY(-1px);
+}
+
+.scroll-to-bottom:active {
+  transform: translateY(0);
+}
+
+.scroll-to-bottom__dot {
+  width: 6px;
+  height: 6px;
+  border-radius: 50%;
+  background: var(--accent);
+  box-shadow: 0 0 0 3px color-mix(in oklch, var(--accent) 20%, transparent);
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .scroll-to-bottom, .scroll-to-bottom:hover {
+    transform: none;
+    transition: none;
+  }
+}
+
+@media (max-width: 900px) {
+  .workspace-main {
+    padding: 20px 16px 8px;
+  }
+
+  .kb-strip-dock {
+    padding: 9px 16px;
+  }
+
+  .scroll-to-bottom {
+    right: 16px;
+    bottom: 10px;
+    padding: 6px 11px;
+  }
+}
+
+.composer-dock {
+  flex: 0 0 auto;
+  z-index: 30;
+  padding: 8px 28px 18px;
+  background: linear-gradient(to top, var(--canvas) 74%, transparent);
+}
+
+.composer-inner {
+  width: 100%;
+  max-width: 780px;
+  margin: 0 auto;
+}
+
+@media (max-width: 900px) {
+  .composer-dock {
+    padding: 8px 12px 12px;
+  }
+}

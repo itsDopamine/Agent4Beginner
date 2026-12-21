@@ -41,13 +41,22 @@
 │   └── .env                        # 密钥与模型名（不提交）
 ├── frontend/                       # Next.js 前端（静态导出）
 │   ├── src/
-│   │   ├── app/                    # App Router：布局、首页、错误边界、全局样式入口
-│   │   ├── components/             # auth / chat / layout / ui，组件样式使用同目录 *.module.css
+│   │   ├── app/                    # 路由 + 特殊文件；业务组件按域就近放在路由段下
+│   │   │   ├── layout.tsx          # 根布局：挂载 AuthProvider + ChatProvider（跨路由常驻）
+│   │   │   ├── page.tsx            # 默认入口 / → 重定向到 /chat
+│   │   │   ├── chat/               # 路由 /chat：page + ChatProvider + components/hooks/services/utils
+│   │   │   ├── settings/           # 独立设置页 /settings：page + components/SettingsPage
+│   │   │   ├── components/         # 账号域全局组件：AuthProvider.tsx + AuthDialog/
+│   │   │   ├── loading.tsx         # 全局加载态
+│   │   │   └── error / global-error / not-found / globals.css / status.module.css
+│   │   ├── components/             # 跨路由通用组件（有 tsx+css 才建文件夹 + index.ts）
+│   │   │   └── IconButton/ ModelSelector/ ProcessPanel/ SourceItem/ RecipeCard/
 │   │   ├── styles/                 # 全局共享样式：tokens.css（设计变量）与 base.css（reset）
-│   │   ├── config/                 # agents.ts 模式配置（general / chef / genshin）
-│   │   ├── hooks/                  # useChat 状态机
-│   │   ├── services/               # 接口与流式适配（chat / events / images / models / sse / stream）
-│   │   └── utils/  types/
+│   │   ├── config/                 # api.ts（后端地址）+ agents.ts（模式）+ routes.ts（账户路由）
+│   │   ├── hooks/                  # 通用 hook：useAutoScroll（泛型虚拟滚动）
+│   │   ├── services/               # 全局请求：http/auth/identity/models/images（chat 专属在 app/chat/services）
+│   │   ├── utils/                  # 全局纯工具：sse/cleanSnippet/classes/format/uuid/storage
+│   │   └── types/                  # auth/chat + 通用类型 model/process/recipe
 │   ├── .env.local.example          # 后端地址示例（复制为 .env.local）
 │   ├── out/                        # 生成：npm run build 产物，由 FastAPI 托管
 │   └── package.json  next.config.ts
@@ -156,7 +165,7 @@ npm ci
 npm run dev
 ```
 
-打开 <http://localhost:3000>，在对话内切换「通用 / AI 私人厨师 / 提瓦特考据助手」（同一会话续接历史）。修改 `frontend/src` 保存即热更新；修改 `backend/src` 后由 `--reload` 自动重启。接口文档：<http://127.0.0.1:8001/docs>。
+打开 <http://localhost:3000>，在对话内切换「通用 / AI 私人厨师 / 提瓦特考据助手」（同一会话续接历史）。侧栏左下角点击头像进入 **个人中心 `/settings`**：独立全屏设置页，查看账号资料、会话统计与当前偏好，登录后可以改名、改密码，顶部可返回对话。设置页与对话页共用同一份会话状态，切换不丢历史。账户路由常量见 `frontend/src/config/routes.ts`。修改 `frontend/src` 保存即热更新；修改 `backend/src` 后由 `--reload` 自动重启。接口文档：<http://127.0.0.1:8001/docs>。
 
 ### 方式二：单端口演示
 
@@ -180,6 +189,8 @@ cd ../backend && uv run python -m uvicorn server:app --port 8001
 | PATCH | `/api/v1/chat/sessions/{thread_id}` | 重命名会话 |
 | DELETE | `/api/v1/chat/sessions/{thread_id}` | 删除会话及其 checkpoint |
 | GET | `/api/v1/chat/messages?thread_id=` | 读取会话历史（含全部模式消息） |
+| PATCH | `/api/v1/auth/me` | 修改用户名（需登录；请求体 `username`，返回新账号信息） |
+| POST | `/api/v1/auth/password` | 修改密码（需登录；请求体 `current_password` / `new_password`，当前登录态保持有效） |
 | POST | `/api/v1/images` | 上传图片（请求体为图片字节，后端中转 OSS） |
 | GET | `/api/v1/rag/status` | 知识库状态：collection、schema 版本、embedding 模型、混合检索/重排开关与各素材入库明细 |
 
