@@ -1,7 +1,8 @@
 /* EmptyState 组件样式（CSS Module，仅作用于本组件） */
 
 .empty-state {
-  margin: auto 0;
+  width: 100%;
+  margin: auto;
   padding: 36px 0 28px;
   max-width: 640px;
 }

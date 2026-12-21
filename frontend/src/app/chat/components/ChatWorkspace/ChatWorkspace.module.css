@@ -61,6 +61,13 @@
   padding: 26px 28px 10px;
 }
 
+/* 空状态单独用 flex 定位：块级布局下 margin: auto 不会生效，导致内容贴左 */
+.workspace-main--empty {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+}
+
 .chat-column {
   width: 100%;
   max-width: 780px;
