@@ -1,5 +1,6 @@
-import {HomeClient} from "@/components/layout/HomeClient";
+import {redirect} from "next/navigation";
 
-export default function Page() {
-    return <HomeClient/>;
+// 默认入口：对话工作台在 /chat，首页直接重定向过去。
+export default function Home() {
+    redirect("/chat");
 }

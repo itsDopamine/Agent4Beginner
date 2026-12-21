@@ -25,13 +25,27 @@ backend/
 ├── pyproject.toml       # 依赖（uv 管理，Python 3.12）
 └── .env                 # 密钥与模型名（不提交）
 frontend/
+├── src/app/             # 路由 + 特殊文件；业务组件按域就近放在路由段下（无 route group、无 _ 私有目录）
+│   ├── layout.tsx       # 根布局：挂 AuthProvider + ChatProvider，跨路由常驻
+│   ├── page.tsx         # 默认入口 / → 重定向到 /chat
+│   ├── chat/            # 路由 /chat —— chat 业务域
+│   │   ├── page.tsx / ChatProvider.tsx（chat 状态容器，平铺）
+│   │   ├── components/  # chat 强专属组件（有 css → 文件夹 + index.ts）
+│   │   ├── hooks/       # useChat 状态机（.ts 平铺）
+│   │   ├── services/    # chat 专属请求 chat/events/stream
+│   │   └── utils/       # chat 专属纯函数（历史/会话/引用/归一化）
+│   ├── settings/        # 独立设置页 /settings：page.tsx + components/SettingsPage/
+│   ├── components/      # 账号域全局组件：AuthProvider.tsx（平铺）+ AuthDialog/（文件夹）
+│   ├── loading.tsx      # 全局加载态
+│   └── error / global-error / not-found / globals.css / status.module.css
+├── src/components/      # 通用组件（有 css → 文件夹 + index.ts，跨路由复用）
+│   ├── IconButton/ ModelSelector/ ProcessPanel/ SourceItem/ RecipeCard/
 ├── src/styles/          # 全局共享样式：tokens.css / base.css（仅放设计变量与基础 reset）
-├── src/components/      # 按域分 auth / chat / layout / ui，样式使用同目录 *.module.css
-├── src/services/        # 所有后端请求与流式解析
-├── src/hooks/           # useChat 状态机
-├── src/utils/           # 纯工具（classes / format / storage 等）
-├── src/types/           # Message / ModelOption 等类型
-└── src/app/             # App Router 入口、全局样式入口、错误边界与 404
+├── src/config/          # api.ts（API_BASE）+ agents.ts（模式 registry）+ routes.ts（账户路由）
+├── src/services/        # 全局请求层：http/auth/identity/models/images
+├── src/hooks/           # 通用 hook：useAutoScroll（泛型虚拟滚动，无业务依赖）
+├── src/utils/           # 全局纯工具：sse/cleanSnippet/classes/format/uuid/storage
+└── src/types/           # auth/chat + 通用类型 model/process/recipe
 ```
 
 ## 环境与命令
@@ -62,6 +76,7 @@ frontend/
 6. **静态导出约束**：`next.config.ts` 是 `output: "export"`，不能用 server actions、依赖服务端的 route handler、`rewrites`、`next/image` 优化；`npm start` 会直接报错。新增交互只能是客户端组件（`"use client"`）+ 请求 8001。
 7. **跨域**：后端 CORS 全开，开发时前端从 3000 直连 8001，不需要代理配置。
 8. **领域资产**：`domains/chef`（图片上传）、`domains/lore`（RAG 检索与考据配置）只放领域能力，不放应用入口与编排；RAG 数据在 `backend/src/data/genshin_lore`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏）。
+9. **按域就近 + 按真实职责归类**：业务组件就近放在使用它的路由段下——chat 的组件/状态机/专属 service 与 utils 在 `src/app/chat/`，settings 页组件在 `src/app/settings/components/`；不用 route group、不用 `_` 私有目录。真正跨路由复用的通用组件放 `src/components/`（有 `tsx+css` 才建文件夹 + `index.ts`，单独 `tsx` 平铺），通用 hook 放 `src/hooks/`，通用请求/工具放 `src/services/`、`src/utils/`。判定归属靠 import 与职责、不靠名字。状态按域拆成 `AuthProvider`（账号身份、登录弹窗、改名改密码，`src/app/components/AuthProvider.tsx`）与 `ChatProvider`（会话/消息/侧栏开关，`src/app/chat/ChatProvider.tsx`），挂在 `src/app/layout.tsx` 跨路由常驻且彼此独立；页面只从 `useAuth()` / `useChatApp()` 读状态，不各自持有 `useChat`。账号切换时 `identityGeneration` 递增，聊天域据此重置会话。账户入口用 `frontend/src/config/routes.ts` 的 `SETTINGS_HREF`（侧栏头像点击进入个人中心）。设置页改名/改密码走 `PATCH /auth/me` 与 `POST /auth/password`；静态导出下每个 page 可单独声明 `metadata`。
 
 ## 分支策略
 
@@ -90,7 +105,7 @@ frontend/
 0. **确认分支**：按上面的分支策略切到 `dev-back` / `dev-front` / `master`，一次只在一个分支上工作。前后端同时修改的需求按分支策略规则 7 可在 `master` 上编码（不提交）。
 1. **定位层**：只改 UI → 前端；只改接口/Agent/记忆 → 后端；改数据形状 → 两端一起。
 2. **后端改动顺序**：先更新 `idoc/Agent能力分层设计.md` → 共享底座 `shared/`（schemas/config/db）→ 能力扩展点 `shared/capabilities/` → 模式 `modes/` 或领域资产 `domains/` → 编排 `shared/orchestrator.py` → `server.py` 挂载（新路由必须 `include_router`）。详见 `idoc/Agent能力分层设计.md` 第 6 节新增 Agent 清单。
-3. **前端改动顺序**：`config/agents.ts`（模式 key）→ `types/chat.ts` → `services/` → `hooks/` → `components/`（含同目录 `*.module.css`）→ 需要共享样式时改 `styles/tokens.css` / `styles/base.css`。
+3. **前端改动顺序**：页面及其专属组件就近放在 `app/` 对应路由段下（普通文件系统路由，无 route group、无 `_` 私有目录）→ 全局状态放 `app/components/AuthProvider.tsx` 与 `app/chat/ChatProvider.tsx` → 跨页通用组件放 `components/` → 数据形状按归属改 `types/chat.ts` 或通用类型 `types/model|process|recipe.ts` → 接口按归属改全局 `services/` 或 `app/chat/services/` → 领域逻辑改 `app/chat/hooks/`、通用 hook 改 `hooks/` → 共享样式改 `styles/tokens.css` / `styles/base.css`。`config/agents.ts` 只管模式 key，后端地址在 `config/api.ts`，账户路由常量在 `config/routes.ts`。状态归属：账号在 `app/components/AuthProvider`、聊天在 `app/chat/ChatProvider`，页面不各自持有 `useChat`。
 4. **验证**（按改动类型跑对应项）：
    - 后端导入：`cd backend && uv run python -c "import server"`
    - 后端单测：`cd backend && PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`（应全绿）
