@@ -9,15 +9,15 @@ from unittest import mock
 
 from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, ToolMessage
 
-from shared import config as app_config
-from shared.capabilities.context import (
+from app.core import config as app_config
+from app.agent.middleware.context import (
     ContextMiddleware,
     _split_turns,
     context_field,
     context_value,
     trim_messages_for_model,
 )
-from shared.session_store import SessionStore
+from app.core.session_store import SessionStore
 
 
 def _h(text: str, agent: str = "general") -> HumanMessage:
@@ -103,7 +103,7 @@ class SummaryClosureTests(unittest.TestCase):
         self.assertEqual(record["covered_count"], 2)
         # 二次解析应命中缓存，不再重算规则摘要
         with mock.patch(
-            "shared.capabilities.context._rule_digest",
+            "app.agent.middleware.context._rule_digest",
             side_effect=AssertionError("不应重算"),
         ):
             second = self.mw._resolve_summary("u1", "t1", "general", older)

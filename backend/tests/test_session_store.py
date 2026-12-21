@@ -5,7 +5,7 @@ from __future__ import annotations
 import sqlite3
 import unittest
 
-from shared.session_store import (
+from app.core.session_store import (
     LEGACY_USER_ID,
     SessionOwnershipError,
     SessionStore,

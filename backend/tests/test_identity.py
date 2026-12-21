@@ -8,14 +8,14 @@ import uuid
 from fastapi import Depends, FastAPI
 from fastapi.testclient import TestClient
 
-from shared.identity import (
+from app.api.deps import get_user_id
+from app.api.routes.identity import router as identity_router
+from app.core.identity import (
     COOKIE_NAME,
     IdentityMiddleware,
     add_cors_middleware,
     get_cors_origins,
-    get_user_id,
     normalize_user_id,
-    router as identity_router,
 )
 
 

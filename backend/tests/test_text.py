@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import unittest
 
-from shared.text import clean_snippet
+from app.core.text import clean_snippet
 
 
 class CleanSnippetTests(unittest.TestCase):

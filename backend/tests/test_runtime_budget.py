@@ -4,10 +4,10 @@ from __future__ import annotations
 
 import unittest
 
-from modes.base import BASE_MODE_CONFIG, ModeConfig, BaseMode
-from shared import config as app_config
-from shared.capabilities.context import ContextMiddleware
-from shared.capabilities.middleware import base_middleware
+from app.agent.base import BASE_MODE_CONFIG, ModeConfig, BaseMode
+from app.core import config as app_config
+from app.agent.middleware.context import ContextMiddleware
+from app.agent.middleware import base_middleware
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
 
 
