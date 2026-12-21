@@ -27,27 +27,39 @@
 ├── backend/                        # Python 后端（单 FastAPI 应用 + LangChain）
 │   ├── README.md                   # 后端说明
 │   ├── src/
-│   │   ├── server.py               # 唯一 FastAPI 入口（8001）
-│   │   ├── shared/                 # 共享底座 + capabilities/ 能力扩展点
-│   │   ├── modes/                  # 能力模式：general / chef / lore
-│   │   ├── domains/                # 领域资产：chef（图片上传）、lore（RAG 检索）
-│   │   ├── bailian/                # 百炼额度查询与模型选择 SDK
-│   │   ├── data/                   # 运行时数据（不提交）：sessions.db / lore/ / legacy/
-│   │   ├── 00-init.ipynb ~ 10-mcp.ipynb   # 课程 notebook
-│   │   └── 07-fastapi.py
+│   │   ├── app/                    # 唯一 Python 包（src-layout）
+│   │   │   ├── main.py             # 唯一 FastAPI 入口（8001）
+│   │   │   ├── api/                # HTTP 层：routes/（chat/auth/identity/models/images/rag）+ deps.py
+│   │   │   ├── core/               # 共享底座：config/identity/schemas/db/cache/logging/session_store/text
+│   │   │   ├── services/           # 业务服务：auth/models/orchestrator
+│   │   │   ├── agent/              # Agent 能力层：契约/注册表/实现三层 + modes/
+│   │   │   ├── domains/            # 领域资产：chef（图片上传）、genshin（RAG 检索）
+│   │   │   └── infrastructure/     # 外部 SDK：bailian（额度查询与模型选择）
+│   │   └── data/                   # 运行时数据（不提交）：sessions.db / accounts.db / genshin_lore/ / legacy/
+│   ├── tutorials/                  # 课程 notebook（00-init ~ 10-mcp）
+│   ├── assets/                     # 静态素材
 │   ├── scripts/                    # migrate_unify.py 等一次性脚本
 │   ├── tests/                      # 标准库 unittest 测试
 │   ├── pyproject.toml  uv.lock
 │   └── .env                        # 密钥与模型名（不提交）
 ├── frontend/                       # Next.js 前端（静态导出）
 │   ├── src/
-│   │   ├── app/                    # App Router：布局、首页、错误边界、全局样式入口
-│   │   ├── components/             # auth / chat / layout / ui，组件样式使用同目录 *.module.css
+│   │   ├── app/                    # 路由 + 特殊文件；业务组件按域就近放在路由段下
+│   │   │   ├── layout.tsx          # 根布局：挂载 AuthProvider + ChatProvider（跨路由常驻）
+│   │   │   ├── page.tsx            # 默认入口 / → 重定向到 /chat
+│   │   │   ├── chat/               # 路由 /chat：page + ChatProvider + components/hooks/services/utils
+│   │   │   ├── settings/           # 独立设置页 /settings：page + components/SettingsPage
+│   │   │   ├── components/         # 账号域全局组件：AuthProvider.tsx + AuthDialog/
+│   │   │   ├── loading.tsx         # 全局加载态
+│   │   │   └── error / global-error / not-found / globals.css / status.module.css
+│   │   ├── components/             # 跨路由通用组件（有 tsx+css 才建文件夹 + index.ts）
+│   │   │   └── IconButton/ ModelSelector/ ProcessPanel/ SourceItem/ RecipeCard/
 │   │   ├── styles/                 # 全局共享样式：tokens.css（设计变量）与 base.css（reset）
-│   │   ├── config/                 # agents.ts 模式配置（general / chef / genshin）
-│   │   ├── hooks/                  # useChat 状态机
-│   │   ├── services/               # 接口与流式适配（chat / events / images / models / sse / stream）
-│   │   └── utils/  types/
+│   │   ├── config/                 # api.ts（后端地址）+ agents.ts（模式）+ routes.ts（账户路由）
+│   │   ├── hooks/                  # 通用 hook：useAutoScroll（泛型虚拟滚动）
+│   │   ├── services/               # 全局请求：http/auth/identity/models/images（chat 专属在 app/chat/services）
+│   │   ├── utils/                  # 全局纯工具：sse/cleanSnippet/classes/format/uuid/storage
+│   │   └── types/                  # auth/chat + 通用类型 model/process/recipe
 │   ├── .env.local.example          # 后端地址示例（复制为 .env.local）
 │   ├── out/                        # 生成：npm run build 产物，由 FastAPI 托管
 │   └── package.json  next.config.ts
@@ -55,11 +67,11 @@
 └── idoc/                           # 专题笔记与临时文件
 ```
 
-密钥与模型名放在 `backend/.env`（已忽略，不会提交）；前端接口地址放在 `frontend/.env.local`（参考 `.env.local.example`）。运行时数据都在 `backend/src/data/`（已忽略）：统一会话库 `sessions.db`、RAG 向量库与缓存 `lore/`、迁移源旧库归档 `legacy/`；删除对应文件即可重置本地数据。
+密钥与模型名放在 `backend/.env`（已忽略，不会提交）；前端接口地址放在 `frontend/.env.local`（参考 `.env.local.example`）。运行时数据都在 `backend/src/data/`（已忽略）：统一会话库 `sessions.db`、账号库 `accounts.db`、RAG 向量库与缓存 `genshin_lore/`、迁移源旧库归档 `legacy/`；删除对应文件即可重置本地数据。
 
 ## 版本与归档
 
-发版时三处代码版本号保持一致：`backend/pyproject.toml`、`backend/src/server.py`、`frontend/package.json`（锁文件随之更新）。
+发版时三处代码版本号保持一致：`backend/pyproject.toml`、`backend/src/app/main.py`、`frontend/package.json`（锁文件随之更新）。
 
 - 当前版本、每个里程碑的 tag、提交号与下载链接：[版本记录.md](版本记录.md)（以该表为准）
 
@@ -120,7 +132,7 @@ UAPIS_API_KEY=可留空
 MINERU_TOKEN=你的MinerUToken
 ```
 
-原神服务其余配置（`GENSHIN_HYBRID_ENABLED`、`GENSHIN_RERANK_ENABLED`、`GENSHIN_DEFAULT_MODEL`、`MILVUS_URI` 等）都有默认值，需要调整时再写进 `.env`。
+通用 RAG 配置（`RAG_HYBRID_ENABLED`、`RAG_RERANK_ENABLED`、`MILVUS_URI` 等）都有默认值，需要调整时再写进 `.env`；考据域专用配置见 `GENSHIN_*`。
 
 打开 `backend/src/00-init.ipynb`，运行单元格即可看到多轮对话示例：先用 OpenAI SDK 构造 `client`，再维护 `messages` 数组把历史对话带回给模型。模型名从 `backend/.env` 的 `QWEN4_MAX_MODEL` 读取，改一处即可全局切换。
 
@@ -138,7 +150,7 @@ uv add langchain-mcp-adapters fastmcp # MCP 示例（10-mcp.ipynb）
 
 | 服务 | 目录 | 端口 | 启动入口 |
 | --- | --- | --- | --- |
-| Agent0 单应用 | `backend/src/server.py` | 8001 | `server:app` |
+| Agent0 单应用 | `backend/src/app/main.py` | 8001 | `app.main:app` |
 
 ### 方式一：开发模式（推荐）
 
@@ -146,7 +158,7 @@ uv add langchain-mcp-adapters fastmcp # MCP 示例（10-mcp.ipynb）
 # 终端 1：后端（单应用）
 cd backend
 uv sync
-uv run python -m uvicorn server:app --port 8001 --reload
+uv run python -m uvicorn app.main:app --port 8001 --reload
 ```
 
 ```bash
@@ -156,16 +168,16 @@ npm ci
 npm run dev
 ```
 
-打开 <http://localhost:3000>，在对话内切换「通用 / AI 私人厨师 / 提瓦特考据助手」（同一会话续接历史）。修改 `frontend/src` 保存即热更新；修改 `backend/src` 后由 `--reload` 自动重启。接口文档：<http://127.0.0.1:8001/docs>。
+打开 <http://localhost:3000>，在对话内切换「通用 / AI 私人厨师 / 提瓦特考据助手」（同一会话续接历史）。侧栏左下角点击头像进入 **个人中心 `/settings`**：独立全屏设置页，查看账号资料、会话统计与当前偏好，登录后可以改名、改密码，顶部可返回对话。设置页与对话页共用同一份会话状态，切换不丢历史。账户路由常量见 `frontend/src/config/routes.ts`。修改 `frontend/src` 保存即热更新；修改 `backend/src` 后由 `--reload` 自动重启。接口文档：<http://127.0.0.1:8001/docs>。
 
 ### 方式二：单端口演示
 
 ```bash
 cd frontend && npm run build      # 产物固定输出到 frontend/out
-cd ../backend && uv run python -m uvicorn server:app --port 8001
+cd ../backend && uv run python -m uvicorn app.main:app --port 8001
 ```
 
-打开 <http://127.0.0.1:8001>。`server.py` 直接托管 `frontend/out`（可用 `STATIC_DIR` 环境变量覆盖），不需要复制；三种模式共用同一后端地址。此模式下前端改动需重新 build。
+打开 <http://127.0.0.1:8001>。`app/main.py` 直接托管 `frontend/out`（可用 `STATIC_DIR` 环境变量覆盖），不需要复制；三种模式共用同一后端地址。此模式下前端改动需重新 build。
 
 ### 接口一览
 
@@ -180,16 +192,18 @@ cd ../backend && uv run python -m uvicorn server:app --port 8001
 | PATCH | `/api/v1/chat/sessions/{thread_id}` | 重命名会话 |
 | DELETE | `/api/v1/chat/sessions/{thread_id}` | 删除会话及其 checkpoint |
 | GET | `/api/v1/chat/messages?thread_id=` | 读取会话历史（含全部模式消息） |
+| PATCH | `/api/v1/auth/me` | 修改用户名（需登录；请求体 `username`，返回新账号信息） |
+| POST | `/api/v1/auth/password` | 修改密码（需登录；请求体 `current_password` / `new_password`，当前登录态保持有效） |
 | POST | `/api/v1/images` | 上传图片（请求体为图片字节，后端中转 OSS） |
 | GET | `/api/v1/rag/status` | 知识库状态：collection、schema 版本、embedding 模型、混合检索/重排开关与各素材入库明细 |
 
 `POST /api/v1/images` 只接受 jpg / png / gif / webp，单张不超过 5MB，每个 IP 每分钟最多 20 次；返回的对象为公共读，模型和浏览器直接按 `url` 取图。
 
-会话模型：一个 `thread_id` 一条会话，可在对话内切换模式；消息与摘要带 `agent` 标签（`general`/`chef`/`lore`），早期历史只注入当前模式摘要，近期原文跨模式共享。能力分层与新增模式步骤见 [idoc/Agent能力分层设计.md](idoc/Agent能力分层设计.md)。
+会话模型：一个 `thread_id` 一条会话，可在对话内切换模式；消息与摘要带 `agent` 标签（`general`/`chef`/`genshin`），早期历史只注入当前模式摘要，近期原文跨模式共享。能力分层与新增模式步骤见 [idoc/Agent能力分层设计.md](idoc/Agent能力分层设计.md)。
 
 ### 提瓦特考据模式
 
-- 领域资产在 `backend/src/domains/lore/`，RAG 数据在 `backend/src/data/genshin_lore/`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏），与统一会话库同进程不同文件。
+- 领域资产在 `backend/src/app/domains/genshin/`（HTTP 路由收敛在 `backend/src/app/api/routes/rag.py`），RAG 数据在 `backend/src/data/genshin_lore/`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏），与统一会话库同进程不同文件。
 - 知识库：原始素材经 MinerU 离线解析 → 结构感知切分 → `text-embedding-v4` 向量化与 BM25 稀疏向量写入 Milvus Lite（`backend/src/data/genshin_lore/milvus.db`，collection `genshin_lore`）。在线问答先调用 `retrieve_lore` 做 dense + BM25 混合检索与 RRF 融合，再经 `qwen3-rerank` 重排（失败自动降级为 RRF）；资料库未覆盖时可调用 `web_search` 补充并区分来源。
 - 对话上下文支持裁剪中间件（历史轮数、工具结果长度等上限），只压缩发给模型的请求，checkpoint 仍保留完整历史供前端回放。
 
@@ -197,23 +211,22 @@ cd ../backend && uv run python -m uvicorn server:app --port 8001
 
 ```bash
 cd backend
-PYTHONPATH=src uv run python -m domains.lore.rag.ingest --dry-run   # 只打印计划，不调用外部服务
-PYTHONPATH=src uv run python -m domains.lore.rag.ingest             # 解析并写入向量库，支持 --parts / --images / --force / --rebuild
-PYTHONPATH=src uv run python -m domains.lore.rag.evaluate           # 检索评估
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --dry-run   # 只打印计划，不调用外部服务
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest             # 解析并写入向量库，支持 --parts / --images / --force / --rebuild
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.evaluate           # 检索评估
 ```
 
-前端在 `frontend/src/config/agents.ts` 中配置各模式文案；会话会展示考据过程面板（思考、工具调用与来源）和回答的 token 用量。输入区提供「深度思考」开关（默认开启，选择持久化到本地），关闭后模型直接作答、不再先推理；这是请求级参数，与"是否展示思考过程"是两件事。供应商参数映射集中在后端 `shared/capabilities/models.py` 的 `map_request_params()`，更换模型网关只需改这一处。知识库缺素材时仍可启动服务，但检索会为空，先看 `/api/v1/rag/status` 与入库日志。设计说明见 `idoc/原神世界观Agent-架构设计.md`（历史方案，个别旧接口已演进，以本文接口表与代码路由为准）。
+前端在 `frontend/src/config/agents.ts` 中配置各模式文案；会话会展示考据过程面板（思考、工具调用与来源）和回答的 token 用量。输入区提供「深度思考」开关（默认开启，选择持久化到本地），关闭后模型直接作答、不再先推理；这是请求级参数，与"是否展示思考过程"是两件事。供应商参数映射集中在后端 `backend/src/app/agent/models/params.py` 的 `map_request_params()`，更换模型网关只需改这一处。知识库缺素材时仍可启动服务，但检索会为空，先看 `/api/v1/rag/status` 与入库日志。设计说明见 `idoc/原神世界观Agent-架构设计.md`（历史方案，个别旧接口已演进，以本文接口表与代码路由为准）。
 
 ### 前端接口地址
 
-默认私厨 `http://localhost:8001`、原神 `http://localhost:8002`。需要修改时复制 `frontend/.env.local.example` 为 `.env.local`：
+三种模式共用一个后端地址 `http://localhost:8001`。需要修改时复制 `frontend/.env.local.example` 为 `.env.local`：
 
 ```dotenv
 NEXT_PUBLIC_API_BASE=http://localhost:8001
-NEXT_PUBLIC_GENSHIN_API_BASE=http://localhost:8002
 ```
 
-跨机器访问前把地址改成对端可访问的地址；同源部署（FastAPI 托管前端）可留空，请求会走相对路径。
+未设置时前端按当前页面主机 + 8001 自动拼接；跨机器访问前把地址改成对端可访问的地址；同源部署（FastAPI 托管前端）可显式留空，请求会走相对路径。
 
 ## 笔记怎么用
 
@@ -240,7 +253,7 @@ NEXT_PUBLIC_GENSHIN_API_BASE=http://localhost:8002
 - **上传图片返回 502**：看后端日志里的 OSS 报错。`OSS_REGION` 与桶所在地域不一致会报 403（must be addressed using the specified endpoint）；桶禁止公共访问时，对象级 `public-read` 也会失败。
 - **考据模式回答缺少资料库依据**：检查 `/api/v1/rag/status`，多半是素材为空或尚未执行入库脚本。入库成功后无需重启服务。
 - **Milvus Lite 报错或数据异常**：它是单进程文件库，入库脚本与 8001 服务不要同时打开 `milvus.db`；Windows 上工程路径尽量保持纯 ASCII（避免中文路径导致 FAISS 读写异常）。
-- **重排不生效**：`qwen3-rerank` 接口失败或超时会自动降级为 RRF，日志里有告警；可设置 `GENSHIN_RERANK_ENABLED=false` 关闭重排。
+- **重排不生效**：`qwen3-rerank` 接口失败或超时会自动降级为 RRF，日志里有告警；可设置 `RAG_RERANK_ENABLED=false` 关闭重排。
 - **根目录的 `.venv`**：是目录迁移前遗留，实际依赖在 `backend/.venv`，不要使用或提交。
 
 ## 开发约定

@@ -3,7 +3,7 @@
 > 文档定位：描述原神世界观 Agent 的目标架构，包括组件划分、职责边界、关键流程、接口与数据契约、非功能约束和关键架构决策，用于指导实现、联调与后续演进。本文不记录实现进度、缺陷清单与提交历史。
 
 > [!warning] 历史方案（2026-12-20 起已演进）
-> 本文描述的是「原神独立服务（8002）」阶段的设计。**当前代码已是单应用多模式架构**：不再有 `app/`、`genshin/` 两个服务，改为一个 `server.py`（8001）+ `modes/` 能力模式 + `domains/` 领域资产，会话统一到 `src/data/sessions.db`。文中目录/端口/接口以 `README.md`、`backend/README.md` 与 `idoc/Agent能力分层设计.md` 为准，此处保留原文仅作历史参考。
+> 本文描述的是「原神独立服务（8002）」阶段的设计。**当前代码已是单应用多模式架构**：唯一入口 `backend/src/app/main.py`（8001），Agent 能力层在 `app/agent/`（契约/注册表/实现三层）、模式在 `app/agent/modes/`、领域资产在 `app/domains/`，会话统一到 `src/data/sessions.db`。文中目录/端口/接口以 `README.md`、`backend/README.md` 与 `idoc/Agent能力分层设计.md` 为准，此处保留原文仅作历史参考。
 
 ## 1. 背景与目标
 

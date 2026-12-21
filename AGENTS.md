@@ -6,32 +6,50 @@
 
 - 一个可运行的「单应用多能力 Agent」全栈应用：一个 FastAPI 进程、一条会话，用户可在对话内切换通用 / 私厨 / 考据模式。
 - 前后端同仓：`backend/`（FastAPI + LangChain/LangGraph）、`frontend/`（Next.js 静态导出）。
-- 同时保留课程学习资料：`docs/` 是完整的 LangChain 学习笔记，`backend/src/*.ipynb` 是课程 notebook。
+- 同时保留课程学习资料：`docs/` 是完整的 LangChain 学习笔记，`backend/tutorials/*.ipynb` 是课程 notebook。
 - 数据流：浏览器（开发 3000 / 演示 8001）→ 单一 FastAPI 8001 → 百炼 OpenAI 兼容接口；图片经 FastAPI 中转上传 OSS（≤5MB，按 IP 限频）。
 
 ## 目录职责
 
 ```text
 backend/
-├── src/server.py        # 唯一 FastAPI 入口：身份/CORS/路由挂载/静态托管
-├── src/shared/          # 共享底座：config/db/schemas/server/chat_routes/models_service/orchestrator
-│   └── capabilities/    # 能力抽象扩展点：prompts/tools/middleware/models/context（见 idoc/Agent能力分层设计.md）
-├── src/modes/           # 能力模式：general / chef / lore + base.py + registry.py
-├── src/domains/         # 领域资产（非入口、非编排）：chef/images.py、lore/{config,rag,rag_status}
-├── src/bailian/         # 百炼额度查询与模型选择 SDK
-├── src/data/            # 运行时数据（不提交）：sessions.db 统一会话、lore/ RAG 库、legacy/ 迁移源归档
-├── src/*.ipynb          # 课程 notebook，不要批量执行或格式化
+├── src/app/             # 唯一 Python 包（src-layout）：HTTP 层 / 底座 / 服务 / Agent 能力层 / 领域资产 / 外部适配
+│   ├── main.py          # 唯一 FastAPI 入口：身份/CORS/路由挂载/静态托管（替代旧 src/server.py）
+│   ├── api/             # HTTP 层：deps.py + routes/（chat/auth/identity/models/images/rag），不承载编排
+│   ├── core/            # 共享底座：config/identity/schemas/db/cache/logging/session_store/text
+│   ├── services/        # 业务服务：auth（账号）/ models（模型列表）/ orchestrator（模式编排）
+│   ├── agent/           # Agent 能力层（与 HTTP 解耦）：contracts/state/base/registry + modes/
+│   │                    #   tools/ middleware/ models/ prompts/ citations.py（契约→注册表→实现三层）
+│   ├── domains/         # 领域资产（非入口、非编排）：chef/（图片）、genshin/{config,rag}
+│   └── infrastructure/  # 外部 SDK 适配：bailian（额度查询与模型选择）
+├── src/data/            # 运行时数据（不提交）：sessions.db、accounts.db、genshin_lore/ RAG 库、legacy/ 迁移源归档
+├── tutorials/           # 课程 notebook，不要批量执行或格式化
+├── assets/              # 静态素材
 ├── scripts/migrate_unify.py # 一次性迁移：旧双库 → 统一 sessions.db
-├── pyproject.toml       # 依赖（uv 管理，Python 3.12）
+├── pyproject.toml       # 依赖（uv 管理，Python 3.12；packages.find.include = ["app*"]）
 └── .env                 # 密钥与模型名（不提交）
 frontend/
+├── src/app/             # 路由 + 特殊文件；业务组件按域就近放在路由段下（无 route group、无 _ 私有目录）
+│   ├── layout.tsx       # 根布局：挂 AuthProvider + ChatProvider，跨路由常驻
+│   ├── page.tsx         # 默认入口 / → 重定向到 /chat
+│   ├── chat/            # 路由 /chat —— chat 业务域
+│   │   ├── page.tsx / ChatProvider.tsx（chat 状态容器，平铺）
+│   │   ├── components/  # chat 强专属组件（有 css → 文件夹 + index.ts）
+│   │   ├── hooks/       # useChat 状态机（.ts 平铺）
+│   │   ├── services/    # chat 专属请求 chat/events/stream
+│   │   └── utils/       # chat 专属纯函数（历史/会话/引用/归一化）
+│   ├── settings/        # 独立设置页 /settings：page.tsx + components/SettingsPage/
+│   ├── components/      # 账号域全局组件：AuthProvider.tsx（平铺）+ AuthDialog/（文件夹）
+│   ├── loading.tsx      # 全局加载态
+│   └── error / global-error / not-found / globals.css / status.module.css
+├── src/components/      # 通用组件（有 css → 文件夹 + index.ts，跨路由复用）
+│   ├── IconButton/ ModelSelector/ ProcessPanel/ SourceItem/ RecipeCard/
 ├── src/styles/          # 全局共享样式：tokens.css / base.css（仅放设计变量与基础 reset）
-├── src/components/      # 按域分 auth / chat / layout / ui，样式使用同目录 *.module.css
-├── src/services/        # 所有后端请求与流式解析
-├── src/hooks/           # useChat 状态机
-├── src/utils/           # 纯工具（classes / format / storage 等）
-├── src/types/           # Message / ModelOption 等类型
-└── src/app/             # App Router 入口、全局样式入口、错误边界与 404
+├── src/config/          # api.ts（API_BASE）+ agents.ts（模式 registry）+ routes.ts（账户路由）
+├── src/services/        # 全局请求层：http/auth/identity/models/images
+├── src/hooks/           # 通用 hook：useAutoScroll（泛型虚拟滚动，无业务依赖）
+├── src/utils/           # 全局纯工具：sse/cleanSnippet/classes/format/uuid/storage
+└── src/types/           # auth/chat + 通用类型 model/process/recipe
 ```
 
 ## 环境与命令
@@ -41,7 +59,7 @@ frontend/
 | 目的 | 命令 |
 | --- | --- |
 | 后端装依赖 | `cd backend && uv sync` |
-| 后端开发 | `cd backend && uv run python -m uvicorn server:app --port 8001 --reload` |
+| 后端开发 | `cd backend && uv run python -m uvicorn app.main:app --port 8001 --reload` |
 | 接口文档 | `http://127.0.0.1:8001/docs` |
 | 跑 notebook | `cd backend && uv run jupyter notebook` |
 | 前端装依赖 | `cd frontend && npm ci` |
@@ -50,18 +68,19 @@ frontend/
 | 前端类型检查 | `cd frontend && npx tsc --noEmit` |
 | 前端 lint | `cd frontend && npm run lint` |
 
-单端口演示：先构建，再只启 FastAPI（`frontend/out` 由 `backend/src/server.py` 经 `shared.server` 直接托管）。**不要再把产物复制到旧的 `static` 目录**，该流程已废弃。
+单端口演示：先构建，再只启 FastAPI（`frontend/out` 由 `backend/src/app/main.py` 直接托管，`resolve_static_dir()` 解析 `STATIC_DIR` 环境变量或仓库根 `frontend/out`）。**不要再把产物复制到旧的 `static` 目录**，该流程已废弃。
 
 ## 架构要点（改代码前必读）
 
-1. **静态托管优先级**：`STATIC_DIR` 环境变量 > 仓库根 `frontend/out`。逻辑在 `backend/src/shared/server.py` 的 `mount_frontend`（由 `server.py` 调用）。
-2. **路径基准**：`backend/src/shared/config.py` 里 `BACKEND_ROOT` 等于 `backend/`，`ENV_PATH` 是 `backend/.env`，统一会话库在 `backend/src/data/sessions.db`（已被忽略）。因此后端命令必须在 `backend/` 下执行。新增能力前先读 `idoc/Agent能力分层设计.md`（能力体系索引，先更新文档再改代码）。
-3. **会话模型**：前端用 `generateUUID()` 生成全局 `thread_id` 存进 localStorage；同一个 thread 内可切换模式，消息与摘要带 `agent` 标签（`general`/`chef`/`lore`）。单一 checkpointer 按 `thread_id` 存所有模式消息；`POST /api/v1/chat/stream`、`GET/DELETE /api/v1/chat/messages` 以 `thread_id` 为唯一键。
-4. **模型与 Agent**：`shared/orchestrator.py` 按模式持有 BaseMode 实例，实例内按模型名缓存 agent，共用同一个 checkpointer；默认模型取 `QWEN_OMNI_MODEL`/`AGENT_DEFAULT_MODEL`，单次请求可用 `model` 覆盖。`/api/v1/models` 会实时查百炼额度，通常耗时 4~5 秒。
-5. **流式协议（按模式分发）**：`general`/`chef` 的 `POST /api/v1/chat/stream` 声明 `text/event-stream` 但 `yield` 纯文本分片；`lore` 走 `POST /api/v1/chat/stream/events`，输出 `event: <name>\ndata: <json>` 结构化帧（思考/工具/来源/token）。改协议时两端要同步改。
+1. **静态托管优先级**：`STATIC_DIR` 环境变量 > 仓库根 `frontend/out`。逻辑在 `backend/src/app/core/config.py` 的 `resolve_static_dir()`，由 `backend/src/app/main.py` 在挂载 API 路由之后直接 `app.mount("/")`；无构建产物时返回占位响应。
+2. **路径基准**：`backend/src/app/core/config.py` 里 `BACKEND_ROOT` 等于 `backend/`（`parents[3]`），`ENV_PATH` 是 `backend/.env`，统一会话库在 `backend/src/data/sessions.db`、账号库在 `backend/src/data/accounts.db`（均被忽略）。因此后端命令必须在 `backend/` 下执行。新增能力前先读 `idoc/Agent能力分层设计.md`（能力体系索引，先更新文档再改代码）。
+3. **会话模型**：前端用 `generateUUID()` 生成全局 `thread_id` 存进 localStorage；同一个 thread 内可切换模式，消息与摘要带 `agent` 标签（`general`/`chef`/`genshin`）。单一 checkpointer 按 `thread_id` 存所有模式消息；`POST /api/v1/chat/stream`、`GET/DELETE /api/v1/chat/messages` 以 `thread_id` 为唯一键。
+4. **模型与 Agent**：`app/services/orchestrator.py` 按模式持有 BaseMode 实例，实例内按模型名缓存 agent，共用同一个 checkpointer；具体编排在 `app/agent/`、HTTP 路由在 `app/api/routes/`，两者解耦。默认模型取 `QWEN_OMNI_MODEL`/`AGENT_DEFAULT_MODEL`，单次请求可用 `model` 覆盖。`/api/v1/models` 会实时查百炼额度，通常耗时 4~5 秒。
+5. **流式协议**：三种模式统一走结构化 SSE（`POST /api/v1/chat/stream/events`，输出 `event: <name>\ndata: <json>` 帧：思考/工具/来源/token）；`POST /api/v1/chat/stream` 保留为兼容别名，仅 `stream_kind=text` 时输出裸文本分片（当前内置模式均为 `events`）。协议实现在 `app/agent/base.py` 的 `translate_chunk`，改协议时两端要同步改。
 6. **静态导出约束**：`next.config.ts` 是 `output: "export"`，不能用 server actions、依赖服务端的 route handler、`rewrites`、`next/image` 优化；`npm start` 会直接报错。新增交互只能是客户端组件（`"use client"`）+ 请求 8001。
 7. **跨域**：后端 CORS 全开，开发时前端从 3000 直连 8001，不需要代理配置。
-8. **领域资产**：`domains/chef`（图片上传）、`domains/lore`（RAG 检索与考据配置）只放领域能力，不放应用入口与编排；RAG 数据在 `backend/src/data/genshin_lore`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏）。
+8. **领域资产**：`app/domains/chef`（图片上传）、`app/domains/genshin`（RAG 检索与考据配置）只放领域能力，不放应用入口与编排；对应 HTTP 路由收敛在 `app/api/routes/{images,rag}.py`。RAG 数据在 `backend/src/data/genshin_lore`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏）。
+9. **按域就近 + 按真实职责归类**：业务组件就近放在使用它的路由段下——chat 的组件/状态机/专属 service 与 utils 在 `src/app/chat/`，settings 页组件在 `src/app/settings/components/`；不用 route group、不用 `_` 私有目录。真正跨路由复用的通用组件放 `src/components/`（有 `tsx+css` 才建文件夹 + `index.ts`，单独 `tsx` 平铺），通用 hook 放 `src/hooks/`，通用请求/工具放 `src/services/`、`src/utils/`。判定归属靠 import 与职责、不靠名字。状态按域拆成 `AuthProvider`（账号身份、登录弹窗、改名改密码，`src/app/components/AuthProvider.tsx`）与 `ChatProvider`（会话/消息/侧栏开关，`src/app/chat/ChatProvider.tsx`），挂在 `src/app/layout.tsx` 跨路由常驻且彼此独立；页面只从 `useAuth()` / `useChatApp()` 读状态，不各自持有 `useChat`。账号切换时 `identityGeneration` 递增，聊天域据此重置会话。账户入口用 `frontend/src/config/routes.ts` 的 `SETTINGS_HREF`（侧栏头像点击进入个人中心）。设置页改名/改密码走 `PATCH /auth/me` 与 `POST /auth/password`；静态导出下每个 page 可单独声明 `metadata`。
 
 ## 分支策略
 
@@ -69,7 +88,7 @@ frontend/
 
 | 分支 | 负责范围 | 允许提交的路径 |
 | --- | --- | --- |
-| `master` | 集成/稳定 + 发版 | 接收合并；根目录文档与配置（`README.md`、`AGENTS.md`、`版本记录.md`、`.gitignore`、`idoc/`、`docs/`）；发版用的版本号（`backend/pyproject.toml`、`backend/uv.lock`、`backend/src/server.py`、`frontend/package.json`、`frontend/package-lock.json`）与 tag |
+| `master` | 集成/稳定 + 发版 | 接收合并；根目录文档与配置（`README.md`、`AGENTS.md`、`版本记录.md`、`.gitignore`、`idoc/`、`docs/`）；发版用的版本号（`backend/pyproject.toml`、`backend/uv.lock`、`backend/src/app/main.py`、`frontend/package.json`、`frontend/package-lock.json`）与 tag |
 | `dev-back` | 后端 | `backend/` |
 | `dev-front` | 前端 | `frontend/` |
 
@@ -83,18 +102,18 @@ frontend/
 6. 跨端功能按「先后端、后前端」推进：后端在 `dev-back` 完成并合并到 `master` 后，`dev-front` 先 `git merge master`，再对接新接口；不要用前端分支临时改后端绕过依赖。
 7. **前后端同时修改的例外流程**：为避免迭代过程中来回切换分支导致两端代码状态不一致，这类需求允许直接在 `master` 分支上编码，但**不在 `master` 上提交**。仍按「先后端、后前端」的顺序编码，并在 `master` 上跑完「迭代流程」第 4 步的全部验证；验证通过后，再分别把后端改动拿到 `dev-back`、前端改动拿到 `dev-front` 提交，各自合并回 `master`（见规则 4），最后按规则 3、5 把 `master` 同步到两条 dev 分支。切换分支前先确认工作区改动已妥善保存，避免丢失未提交内容。
 8. 合并前在当前分支跑完「迭代流程」里的验证项，验证不通过不合并。
-9. **发版只在 `master` 上做**：升三处版本号（`backend/pyproject.toml` 后跑 `uv lock`、`backend/src/server.py` 的 `version=`、`frontend/package.json` 用 `npm version <版本> --no-git-tag-version`）→ 更新 `版本记录.md` → 按「迭代流程」第 4 步验证 → 提交 → `git tag -a vX.Y.Z` → `git push origin master && git push origin vX.Y.Z` → 再把 `master` merge 进两条 dev 分支并推送，让版本号在三条分支上一致。
+9. **发版只在 `master` 上做**：升三处版本号（`backend/pyproject.toml` 后跑 `uv lock`、`backend/src/app/main.py` 的 `version=`、`frontend/package.json` 用 `npm version <版本> --no-git-tag-version`）→ 更新 `版本记录.md` → 按「迭代流程」第 4 步验证 → 提交 → `git tag -a vX.Y.Z` → `git push origin master && git push origin vX.Y.Z` → 再把 `master` merge 进两条 dev 分支并推送，让版本号在三条分支上一致。
 
 ## 迭代流程
 
 0. **确认分支**：按上面的分支策略切到 `dev-back` / `dev-front` / `master`，一次只在一个分支上工作。前后端同时修改的需求按分支策略规则 7 可在 `master` 上编码（不提交）。
 1. **定位层**：只改 UI → 前端；只改接口/Agent/记忆 → 后端；改数据形状 → 两端一起。
-2. **后端改动顺序**：先更新 `idoc/Agent能力分层设计.md` → 共享底座 `shared/`（schemas/config/db）→ 能力扩展点 `shared/capabilities/` → 模式 `modes/` 或领域资产 `domains/` → 编排 `shared/orchestrator.py` → `server.py` 挂载（新路由必须 `include_router`）。详见 `idoc/Agent能力分层设计.md` 第 6 节新增 Agent 清单。
-3. **前端改动顺序**：`config/agents.ts`（模式 key）→ `types/chat.ts` → `services/` → `hooks/` → `components/`（含同目录 `*.module.css`）→ 需要共享样式时改 `styles/tokens.css` / `styles/base.css`。
+2. **后端改动顺序**：先更新 `idoc/Agent能力分层设计.md` → 共享底座 `app/core/`（schemas/config/db）→ Agent 能力层 `app/agent/`（契约/注册表/实现，含 tools/middleware/models/prompts/state）→ 模式 `app/agent/modes/` 或领域资产 `app/domains/` → 编排 `app/services/orchestrator.py` → `app/api/routes/` 加路由、`app/main.py` 挂载（新路由必须 `include_router`）。详见 `idoc/Agent能力分层设计.md` 第 6 节新增 Agent 清单。
+3. **前端改动顺序**：页面及其专属组件就近放在 `app/` 对应路由段下（普通文件系统路由，无 route group、无 `_` 私有目录）→ 全局状态放 `app/components/AuthProvider.tsx` 与 `app/chat/ChatProvider.tsx` → 跨页通用组件放 `components/` → 数据形状按归属改 `types/chat.ts` 或通用类型 `types/model|process|recipe.ts` → 接口按归属改全局 `services/` 或 `app/chat/services/` → 领域逻辑改 `app/chat/hooks/`、通用 hook 改 `hooks/` → 共享样式改 `styles/tokens.css` / `styles/base.css`。`config/agents.ts` 只管模式 key，后端地址在 `config/api.ts`，账户路由常量在 `config/routes.ts`。状态归属：账号在 `app/components/AuthProvider`、聊天在 `app/chat/ChatProvider`，页面不各自持有 `useChat`。
 4. **验证**（按改动类型跑对应项）：
-   - 后端导入：`cd backend && uv run python -c "import server"`
+   - 后端导入：`cd backend && uv run python -c "from app.main import app; print(app.title)"`
    - 后端单测：`cd backend && PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`（应全绿）
-   - 静态目录：`cd backend && uv run python -c "import shared.server as s; print(s.mount_frontend)"`
+   - 能力装配：`cd backend && PYTHONPATH=src uv run python -c "from app.agent.tools import BUILTIN_TOOLS; from app.agent.middleware import base_middleware; print([t.name for t in BUILTIN_TOOLS], len(base_middleware()))"`
    - 接口：启动 8001 后 `curl --noproxy '*' http://127.0.0.1:8001/api/v1/models`，以及 `http://127.0.0.1:8001/api/v1/chat/messages?thread_id=smoke`、`http://127.0.0.1:8001/api/v1/rag/status`
    - 前端：`npx tsc --noEmit` + `npm run build`
    - 端到端：起 8001，浏览器打开 `/`，确认页面渲染、网络请求 200、无 console 报错。
@@ -104,7 +123,7 @@ frontend/
 ## 编码约定
 
 - 文档、注释、提交信息统一用中文。
-- 后端：Pydantic 模型集中在 `shared/schemas.py`（领域旧包曾 re-export，现已移除），日志用 `shared.common_logger.logger`，配置/路径用 `shared.config`，能力扩展点放 `shared/capabilities/`。
+- 后端：Pydantic 模型集中在 `app/core/schemas.py`（领域旧包曾 re-export，现已移除），日志用 `app.core.logging.logger`，配置/路径用 `app.core.config`；Agent 能力扩展点放 `app/agent/`（契约/注册表/实现三层），HTTP 路由只在 `app/api/routes/`，业务服务在 `app/services/`，领域资产在 `app/domains/`，外部 SDK 适配在 `app/infrastructure/`。
 - 前端：4 空格缩进、双引号、`@/` 路径别名；沿用 `globals.css` 里的 `--paper / --tomato` 等设计变量与手账风，不引入 UI 组件库；全局共享样式只放 `src/styles/`，组件样式使用同目录 CSS Modules。
 - 依赖：后端用 `uv add` 并提交 `uv.lock`；前端用 `npm install` 并提交 `package-lock.json`。不要手改 lockfile。
 - notebook 保持原样，不要全量执行后提交输出，除非任务明确要求。
@@ -126,7 +145,7 @@ frontend/
 
 - 单会话：localStorage 只有一个 `thread_id`；「新的一餐」目前会调用 `DELETE /chat/messages` 删除当前会话历史。
 - 没有会话列表、重命名、删除、搜索；历史消息没有真实时间戳（前端按加载顺序伪造）。
-- 有 unittest 测试套件（`backend/tests/`，未接入 pytest/CI）：底座与安全测试常驻；旧模式运行时测试（原 test_agent/context/routes/models_api）在单应用重构后已删除，待按新 `modes/`/`shared/` 结构补写。当前验证以构建 + curl + 浏览器清单为准。
+- 有 unittest 测试套件（`backend/tests/`，未接入 pytest/CI）：底座与安全测试常驻；旧模式运行时测试（原 test_agent/context/routes/models_api）在单应用重构后已删除，待按新 `app/agent/`/`app/core/` 结构补写。当前验证以构建 + curl + 浏览器清单为准。
 - 没有鉴权与多用户隔离，所有会话共用同一个 SQLite 文件。
 - 图片上传接口同样没有鉴权，只靠 5MB 体积上限、图片文件头校验和每 IP 20 次/分钟兜底；公网部署前应加网关限流或鉴权。
 - `/api/v1/models` 依赖百炼外网额度接口，断网或额度接口异常时模型选择器会为空。
