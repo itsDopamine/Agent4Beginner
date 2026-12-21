@@ -7,6 +7,7 @@ import type {
     MessageUsage,
     ProcessSource,
     ProcessStepStatus,
+    ThoughtGroup,
 } from "@/types/chat";
 import {DEFAULT_AGENT} from "@/config/agents";
 import {
@@ -15,13 +16,22 @@ import {
     toTokenCount,
 } from "@/utils/normalize";
 import {apiFetch, isAbortError, readStreamChunk, toReadableError} from "@/services/http";
-import {parseSseFrame} from "@/services/sse";
+import {asRecord, parseSseFrame} from "@/services/sse";
 
 export interface ToolStartEvent {
     id: string;
     name: string;
     query: string;
+    // agent 轨迹：工具调用参数，原样保留给过程面板展示
+    args?: Record<string, unknown>;
+    // 该工具所属的思考批次 id；一段思考触发一批工具，思考本身不塞进单个工具。
+    batchId?: string;
+    // 工具消息里模型输出的调用导语（与工具调用同现的正文），作为调用说明展示。
+    note?: string;
 }
+
+/** 一段思考开启一个批次：同批工具的 batchId 都指向它，前端只展示一次思考。 */
+export type ThoughtGroupEvent = ThoughtGroup;
 
 export interface ToolEndEvent {
     id: string;
@@ -30,18 +40,22 @@ export interface ToolEndEvent {
     duration_ms: number;
     summary: string;
     sources: ProcessSource[];
+    // agent 轨迹：工具返回的原始正文，供展开查看
+    result?: string;
     // 后端返回的结构化计数：总量与展示量；面板据此提示，不再解析文案
     total?: number;
     shown?: number;
 }
 
 export interface ChatEventHandlers {
+    onReset?: () => void;
     onThinking?: (delta: string) => void;
     onText?: (delta: string) => void;
+    onThoughtGroup?: (group: ThoughtGroupEvent) => void;
     onToolStart?: (tool: ToolStartEvent) => void;
     onToolEnd?: (tool: ToolEndEvent) => void;
     onUsage?: (usage: MessageUsage) => void;
-    onDone?: () => void;
+    onDone?: (model?: string) => void;
     onError?: (error: Error) => void;
 }
 
@@ -60,15 +74,33 @@ function dispatchEvent(
     data: Record<string, unknown>,
     handlers: ChatEventHandlers
 ): boolean {
-    if (event === "thinking" && typeof data.delta === "string") {
+    if (event === "reset") {
+        // 工具消息收尾：撤回此前按 token 误下发的导语/思考，改写进过程面板。
+        handlers.onReset?.();
+    } else if (event === "thinking" && typeof data.delta === "string") {
         handlers.onThinking?.(data.delta);
+    } else if (event === "thought_group" && typeof data.text === "string") {
+        const toolIds = Array.isArray(data.tool_ids)
+            ? data.tool_ids.filter((id): id is string => typeof id === "string")
+            : [];
+        handlers.onThoughtGroup?.({
+            id: typeof data.id === "string" ? data.id : "",
+            text: data.text,
+            toolIds,
+        });
     } else if (event === "text" && typeof data.delta === "string") {
         handlers.onText?.(data.delta);
     } else if (event === "tool_start") {
+        const args = asRecord(data.args);
         handlers.onToolStart?.({
             id: typeof data.id === "string" ? data.id : "",
             name: typeof data.name === "string" ? data.name : "",
             query: typeof data.query === "string" ? data.query : "",
+            args: Object.keys(args).length > 0 ? args : undefined,
+            batchId: typeof data.batch_id === "string" && data.batch_id
+                ? data.batch_id
+                : undefined,
+            note: typeof data.note === "string" && data.note ? data.note : undefined,
         });
     } else if (event === "tool_end") {
         handlers.onToolEnd?.({
@@ -78,6 +110,7 @@ function dispatchEvent(
             duration_ms: typeof data.duration_ms === "number" ? data.duration_ms : 0,
             summary: typeof data.summary === "string" ? data.summary : "",
             sources: parseSources(data.sources),
+            result: typeof data.result === "string" ? data.result : undefined,
             total: toTokenCount(data.total) || undefined,
             shown: toTokenCount(data.shown) || undefined,
         });
@@ -86,7 +119,7 @@ function dispatchEvent(
         const usage = normalizeUsage(data);
         if (usage) handlers.onUsage?.(usage);
     } else if (event === "done") {
-        handlers.onDone?.();
+        handlers.onDone?.(typeof data.model === "string" && data.model ? data.model : undefined);
         return true;
     } else if (event === "error") {
         const message =

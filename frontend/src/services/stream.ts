@@ -4,16 +4,18 @@
 import {AGENTS} from "@/config/agents";
 import {streamChat} from "@/services/chat";
 import {streamChatEvents} from "@/services/events";
-import type {ToolEndEvent, ToolStartEvent} from "@/services/events";
+import type {ThoughtGroupEvent, ToolEndEvent, ToolStartEvent} from "@/services/events";
 import type {AgentKey, MessageUsage} from "@/types/chat";
 
 export interface AgentStreamHandlers {
+    onReset: () => void;
     onText: (delta: string) => void;
     onThinking: (delta: string) => void;
+    onThoughtGroup: (group: ThoughtGroupEvent) => void;
     onUsage: (usage: MessageUsage) => void;
     onToolStart: (tool: ToolStartEvent) => void;
     onToolEnd: (tool: ToolEndEvent) => void;
-    onFinish: (error?: Error) => void;
+    onFinish: (error?: Error, model?: string) => void;
 }
 
 export interface RunAgentStreamParams {
@@ -43,12 +45,14 @@ export async function runAgentStream({
         await streamChatEvents(
             prompt,
             {
+                onReset: handlers.onReset,
                 onThinking: handlers.onThinking,
                 onText: handlers.onText,
+                onThoughtGroup: handlers.onThoughtGroup,
                 onUsage: handlers.onUsage,
                 onToolStart: handlers.onToolStart,
                 onToolEnd: handlers.onToolEnd,
-                onDone: () => handlers.onFinish(),
+                onDone: (model) => handlers.onFinish(undefined, model),
                 onError: (error) => handlers.onFinish(error),
             },
             {threadId, model, agent, imageUrl, enableThinking, regenerate, signal}

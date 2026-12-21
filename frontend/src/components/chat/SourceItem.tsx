@@ -12,6 +12,8 @@ import {cx} from "@/utils/classes";
 interface SourceItemProps {
     source: ProcessSource;
     index?: number;
+    // 来源卡片的锚点 id（含消息 id，跨消息唯一）；正文引用徽标据此跳转。
+    anchorId?: string;
 }
 
 /**
@@ -53,7 +55,7 @@ function hostOf(value: string): string | null {
     }
 }
 
-export function SourceItem({source, index}: SourceItemProps) {
+export function SourceItem({source, index, anchorId}: SourceItemProps) {
     const host = hostOf(source.source);
     const name = host ?? source.source;
     // 有原文链接就不需要再显示网站地址；无链接时（如本地资料库）保留位置信息
@@ -101,7 +103,7 @@ export function SourceItem({source, index}: SourceItemProps) {
     if (expandable) {
         return (
             <li
-                id={typeof index === "number" ? `source-${index}` : undefined}
+                id={anchorId}
                 className={cx(styles, "source-item", "source-item--expandable", index !== undefined && "source-item--card")}
             >
                 <details className={cx(styles, "source-item__details")}>

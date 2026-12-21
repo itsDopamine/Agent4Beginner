@@ -2,7 +2,7 @@
  * 消息结构变换纯函数：不依赖 React，供状态机与 reducer 复用。
  */
 import {AGENTS} from "@/config/agents";
-import type {ToolEndEvent, ToolStartEvent} from "@/services/events";
+import type {ThoughtGroupEvent, ToolEndEvent, ToolStartEvent} from "@/services/events";
 import type {AgentKey, Message, ProcessStep} from "@/types/chat";
 
 export function assistantPlaceholder(agent: AgentKey): Omit<Message, "id" | "timestamp"> {
@@ -15,11 +15,20 @@ export function assistantPlaceholder(agent: AgentKey): Omit<Message, "id" | "tim
     };
 }
 
+export function applyThoughtGroup(message: Message, group: ThoughtGroupEvent): Message {
+    const groups = message.thoughtGroups ?? [];
+    if (groups.some((item) => item.id === group.id)) return message;
+    return {...message, thoughtGroups: [...groups, group]};
+}
+
 export function applyToolStart(message: Message, tool: ToolStartEvent): Message {
     const step: ProcessStep = {
         id: tool.id,
         name: tool.name,
         query: tool.query,
+        ...(tool.args ? {args: tool.args} : {}),
+        ...(tool.batchId ? {batchId: tool.batchId} : {}),
+        ...(tool.note ? {note: tool.note} : {}),
         status: "running",
     };
     return {...message, steps: [...(message.steps ?? []), step]};
@@ -32,6 +41,7 @@ export function applyToolEnd(message: Message, tool: ToolEndEvent): Message {
         durationMs: tool.duration_ms,
         summary: tool.summary,
         sources: tool.sources,
+        result: tool.result ?? "",
         ...(tool.total !== undefined ? {total: tool.total} : {}),
         ...(tool.shown !== undefined ? {shown: tool.shown} : {}),
     };
