@@ -33,7 +33,7 @@ account_store = AccountStore()
 app = FastAPI(
     title="Agent API",
     description="单应用多能力 Agent 服务（通用/私厨/考据）",
-    version="0.4.0",
+    version="0.5.0",
 )
 
 # 身份在内、CORS 在外：预检由 CORS 处理，普通请求先解析身份。
