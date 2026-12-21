@@ -35,6 +35,12 @@ class PromptFileTests(unittest.TestCase):
         text = prompts.build_system_prompt("自定义领域段")
         self.assertTrue(text.endswith("自定义领域段"))
 
+    def test_base_prompt_requires_thinking_to_list_every_tool(self):
+        # 思考与工具调用一一对应：多工具必须逐一列出，避免只提一个却发起多个调用。
+        base = prompts.base_prompt()
+        self.assertIn("逐一列出", base)
+        self.assertIn("一一对应", base)
+
     def test_missing_key_returns_empty_domain(self):
         self.assertEqual(prompts.domain_prompt("no_such_mode"), "")
 
@@ -44,6 +50,7 @@ class PromptFileTests(unittest.TestCase):
             base = prompts.base_prompt()
         self.assertIn("AI 助手", base)
         self.assertIn("[编号]", base)
+        self.assertIn("逐一列出", base)
 
     def test_reader_is_cached(self):
         prompts._read("base")

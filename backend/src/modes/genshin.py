@@ -126,7 +126,7 @@ class GenshinMode(BaseMode):
             if answer_text:
                 await asyncio.to_thread(self.runtime.session_store.record_answer, user_id, request.thread_id, answer_text, None, "genshin")
             logger.info("考据回答完成: thread=%s 工具=%s 耗时=%.2fs", request.thread_id, state.call_seq, time.perf_counter() - started_at)
-            yield ("done", {"thread_id": request.thread_id})
+            yield ("done", {"thread_id": request.thread_id, "model": state.model})
         except asyncio.CancelledError:
             if agent is not None:
                 await self._cleanup_after_cancel(agent, self.build_config(request.thread_id))
