@@ -1,0 +1,67 @@
+name: CI
+
+on:
+  push:
+    branches: [master, dev-back, dev-front]
+  pull_request:
+    branches: [master]
+
+jobs:
+  backend:
+    name: 后端检查（lint / 类型 / 单测）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: backend
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: 安装 uv
+        uses: astral-sh/setup-uv@v5
+        with:
+          enable-cache: true
+
+      - name: 准备 Python
+        run: uv python install 3.12
+
+      - name: 安装依赖
+        run: uv sync --dev
+
+      - name: Ruff 检查
+        run: uv run ruff check .
+
+      - name: mypy 类型检查
+        run: uv run mypy
+
+      - name: 单元测试
+        run: PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'
+
+      - name: 应用可导入
+        run: uv run python -c "from app.main import app; print(app.title)"
+
+  frontend:
+    name: 前端检查（类型 / lint / 构建）
+    runs-on: ubuntu-latest
+    defaults:
+      run:
+        working-directory: frontend
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: 安装依赖
+        run: npm ci
+
+      - name: 类型检查
+        run: npx tsc --noEmit
+
+      - name: ESLint
+        run: npm run lint
+
+      - name: 构建
+        run: npm run build
