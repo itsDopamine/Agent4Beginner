@@ -13,18 +13,19 @@ import os
 import subprocess
 import sys
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from typing import TypedDict
 from urllib.parse import urlsplit, urlunsplit
 
 import httpx
+
+from app.core.config import BACKEND_ROOT
 
 CONSOLE_API = "zeldaEasy.bailian-commerce.freeTrial.queryFreeTierQuota"
 TOKEN_HOST = "modelstudio.cn-beijing.aliyuncs.com"
 TOKEN_PATH = "/modelstudio/cli/generateAccessToken"
 TOKEN_ACTION = "GenerateCLIAccessToken"
 TOKEN_VERSION = "2026-02-10"
-from app.core.config import BACKEND_ROOT
 
 # 刷新脚本在 backend/scripts/，与 app/ 包平级；用 BACKEND_ROOT 定位，不依赖
 # 本文件在包内的层级深度（从 src/bailian/ 迁到 src/app/infrastructure/bailian/ 后
@@ -109,7 +110,7 @@ def _acs3_headers(
     body: str = "",
 ) -> dict[str, str]:
     """按阿里云 ACS3-HMAC-SHA256 生成请求头。"""
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     hashed_body = hashlib.sha256(body.encode()).hexdigest()
     headers = {
         "host": host,
@@ -180,6 +181,24 @@ class BailianClient:
         )
         self.region = region
         self.timeout = timeout
+        self._http: httpx.Client | None = None
+
+    @property
+    def http(self) -> httpx.Client:
+        """共享的 HTTP 客户端。
+
+        模块级 httpx.get/post 每次都会新建连接（新的 TCP + TLS 握手），
+        模型目录分页、控制台网关重试都会反复付出这个代价；这里复用连接池。
+        """
+        if self._http is None:
+            self._http = httpx.Client(timeout=self.timeout)
+        return self._http
+
+    def close(self) -> None:
+        """关闭连接池（进程退出或测试收尾时调用）。"""
+        if self._http is not None:
+            self._http.close()
+            self._http = None
 
     # ---------- 模型目录 ----------
     def list_models(
@@ -215,7 +234,7 @@ class BailianClient:
             for capability in capabilities or []:
                 params.append(("capabilities", capability))
 
-            response = httpx.get(url, headers=headers, params=params, timeout=self.timeout)
+            response = self.http.get(url, headers=headers, params=params)
             response.raise_for_status()
             data = response.json()
             if not data.get("success", True):
@@ -259,8 +278,8 @@ class BailianClient:
             action=TOKEN_ACTION,
             version=TOKEN_VERSION,
         )
-        response = httpx.post(
-            f"https://{TOKEN_HOST}{TOKEN_PATH}", headers=headers, timeout=self.timeout
+        response = self.http.post(
+            f"https://{TOKEN_HOST}{TOKEN_PATH}", headers=headers
         )
         payload = response.json()
         token = payload.get("cliAccessToken")
@@ -354,7 +373,7 @@ class BailianClient:
         return token, ""
 
     def _post_console(self, token: str, api: str, payload: dict) -> dict:
-        response = httpx.post(
+        response = self.http.post(
             "https://bailian-cs.console.aliyun.com/cli/api.json",
             params={
                 "action": "BroadScopeAspnGateway",

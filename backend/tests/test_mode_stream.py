@@ -259,7 +259,7 @@ class HistoryTraceTests(unittest.TestCase):
             ModeConfig(key="general", title="通用助手"),
             _RuntimeWithCheckpointer(messages),
         )
-        return mode.get_messages("thread")
+        return mode.get_messages("u1", "thread")
 
     def test_restores_args_result_and_note(self):
         entries = self._entries([

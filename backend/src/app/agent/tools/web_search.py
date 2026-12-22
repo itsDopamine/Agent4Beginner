@@ -8,9 +8,11 @@
 
 from __future__ import annotations
 
+import asyncio
 import json
 import os
 import re
+import weakref
 from typing import Any
 
 import httpx
@@ -24,6 +26,23 @@ DEFAULT_SEARCH_URL = "https://uapis.cn/api/v1/search/aggregate"
 
 # 从非结构化文本里兜底提取 URL 时排除常见中英文标点，避免把标点带进链接。
 _URL_FALLBACK_RE = re.compile(r"https?://[^\s<>\"'，。；、）】]+")
+
+# 共享的异步 HTTP 客户端，按事件循环缓存：
+# httpx 的连接池绑定在事件循环上，换循环必须换客户端（否则报 Event loop is closed）；
+# 用 WeakKeyDictionary 让循环被回收时客户端一起释放。
+_clients: weakref.WeakKeyDictionary[asyncio.AbstractEventLoop, httpx.AsyncClient] = (
+    weakref.WeakKeyDictionary()
+)
+
+
+def _get_client() -> httpx.AsyncClient:
+    """取当前事件循环的共享客户端（复用连接池）。"""
+    loop = asyncio.get_running_loop()
+    client = _clients.get(loop)
+    if client is None:
+        client = httpx.AsyncClient()
+        _clients[loop] = client
+    return client
 
 
 def normalize_web_sources(results: Any, limit: int = 5) -> list[dict[str, Any]]:
@@ -97,10 +116,11 @@ async def web_search(query: str) -> tuple[str, dict[str, Any]]:
     timeout = float(os.getenv("SEARCH_TIMEOUT_MS", "10000")) / 1000
     max_chars = app_config.WEB_SEARCH_MAX_CHARS
     try:
-        async with httpx.AsyncClient(timeout=timeout) as client:
-            resp = await client.post(url, json={"query": query}, headers=headers)
-            resp.raise_for_status()
-            data = resp.json()
+        resp = await _get_client().post(
+            url, json={"query": query}, headers=headers, timeout=timeout
+        )
+        resp.raise_for_status()
+        data = resp.json()
     except Exception as exc:
         return f"搜索失败：{exc}", {"sources": [], "status": "error", "summary": f"搜索失败：{exc}"[:120]}
     if "error" in data:

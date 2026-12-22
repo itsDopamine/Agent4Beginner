@@ -5,7 +5,7 @@
 
 from __future__ import annotations
 
-from typing import Iterator
+from collections.abc import Iterator
 
 from app.agent.base import BaseMode, ModeConfig
 from app.agent.modes.chef import CHEF_CONFIG

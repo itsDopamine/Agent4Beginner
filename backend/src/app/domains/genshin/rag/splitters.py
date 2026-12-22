@@ -131,7 +131,7 @@ def split_graph(text: str, metadata: dict) -> list[dict]:
     - 新格式：「**人物** / ### 人物」标题行 + 「- 关系 → 对象」条目行。
     """
     source = metadata.get("source", "unknown")
-    groups: "OrderedDict[str, list[str]]" = OrderedDict()
+    groups: OrderedDict[str, list[str]] = OrderedDict()
     current_person = ""
     for raw in text.splitlines():
         line = _IMAGE_PLACEHOLDER.sub("", raw).strip()

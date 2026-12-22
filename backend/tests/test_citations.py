@@ -6,11 +6,10 @@ import asyncio
 import unittest
 
 from app.agent.citations import (
-    CITATION_RE,
-    citation_refs,
     CitationRegistry,
     attach_refs,
     bind_registry,
+    citation_refs,
     current_registry,
     format_catalog,
 )

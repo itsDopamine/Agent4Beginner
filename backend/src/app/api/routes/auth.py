@@ -7,13 +7,22 @@ db_paths_provider 供测试替换成临时会话库。
 from __future__ import annotations
 
 import logging
+from collections.abc import Callable, Iterable
 from os import PathLike
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from fastapi import APIRouter, HTTPException, Request, Response
 
-from app.core.config import SESSION_COOKIE_NAME
+from app.core.config import (
+    AUTH_LOGIN_IP_RATE_LIMIT,
+    AUTH_LOGIN_RATE_LIMIT,
+    AUTH_LOGIN_RATE_WINDOW_SECONDS,
+    AUTH_REGISTER_RATE_LIMIT,
+    AUTH_REGISTER_RATE_WINDOW_SECONDS,
+    SESSION_COOKIE_NAME,
+)
+from app.core.ratelimit import SlidingWindowLimiter
 from app.core.schemas import AuthCredentials, PasswordUpdate, UsernameUpdate
 from app.core.session_store import claim_legacy_sessions, merge_guest_sessions
 from app.services.auth import (
@@ -28,6 +37,11 @@ from app.services.auth import (
 logger = logging.getLogger("app.api.routes.auth")
 
 
+def _client_ip(request: Request) -> str:
+    """取客户端 IP（与图片上传一致：只信 uvicorn 认可的转发来源）。"""
+    return request.client.host if request.client else "unknown"
+
+
 def create_auth_router(
     account_store: AccountStore,
     *,
@@ -36,6 +50,18 @@ def create_auth_router(
     """构建账号路由；db_paths_provider 供测试替换成临时会话库。"""
     router = APIRouter()
     provider = db_paths_provider or default_session_db_paths
+
+    # 登录限流：账号维度只统计失败（成功不消耗额度），IP 维度统计全部尝试。
+    login_failure_limiter = SlidingWindowLimiter(
+        AUTH_LOGIN_RATE_LIMIT, AUTH_LOGIN_RATE_WINDOW_SECONDS
+    )
+    login_ip_limiter = SlidingWindowLimiter(
+        AUTH_LOGIN_IP_RATE_LIMIT, AUTH_LOGIN_RATE_WINDOW_SECONDS
+    )
+    # 注册限流：同一 IP 窗口内只能注册有限次，防批量注册。
+    register_limiter = SlidingWindowLimiter(
+        AUTH_REGISTER_RATE_LIMIT, AUTH_REGISTER_RATE_WINDOW_SECONDS
+    )
 
     def _session_db_paths() -> list[Path]:
         try:
@@ -133,6 +159,8 @@ def create_auth_router(
     async def auth_register(
         payload: AuthCredentials, request: Request, response: Response
     ) -> dict[str, Any]:
+        if not register_limiter.allow(f"ip:{_client_ip(request)}"):
+            raise HTTPException(status_code=429, detail="注册过于频繁，请稍后再试")
         try:
             account, first = account_store.register(payload.username, payload.password)
         except AuthValidationError as exc:
@@ -158,9 +186,23 @@ def create_auth_router(
     async def auth_login(
         payload: AuthCredentials, request: Request, response: Response
     ) -> dict[str, Any]:
+        ip_key = f"ip:{_client_ip(request)}"
+        if not login_ip_limiter.allow(ip_key):
+            raise HTTPException(status_code=429, detail="登录尝试过于频繁，请稍后再试")
+        account_key = f"user:{payload.username.strip().lower()}"
+        # 账号维度只统计失败：锁定的正是"猜密码"这类行为，正常用户不会误伤。
+        if login_failure_limiter.count(account_key) >= login_failure_limiter.limit:
+            retry_after = int(login_failure_limiter.retry_after(account_key)) + 1
+            raise HTTPException(
+                status_code=429,
+                detail=f"登录失败次数过多，请 {retry_after} 秒后再试",
+                headers={"Retry-After": str(retry_after)},
+            )
         account = account_store.authenticate(payload.username, payload.password)
         if account is None:
+            login_failure_limiter.record_failure(account_key)
             raise HTTPException(status_code=401, detail="用户名或密码错误")
+        login_failure_limiter.reset(account_key)
         old_token = getattr(request.state, "auth_token", None)
         account_store.revoke_session(old_token)
         merged = _merge_guest(_guest_id(request), account["id"])

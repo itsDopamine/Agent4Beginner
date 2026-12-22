@@ -84,7 +84,7 @@ def attach_refs(sources: list[dict[str, Any]]) -> list[dict[str, Any]]:
     """
     refs = current_registry().allocate(len(sources))
     result: list[dict[str, Any]] = []
-    for ref, source in zip(refs, sources):
+    for ref, source in zip(refs, sources, strict=False):
         item = dict(source)
         item["ref"] = ref
         result.append(item)

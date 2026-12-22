@@ -42,11 +42,27 @@ def get_cors_origins() -> list[str]:
     return origins or list(DEFAULT_CORS_ORIGINS)
 
 
+def cors_allows_credentials(origins: list[str]) -> bool:
+    """通配符来源不能与凭证并用。
+
+    CORS_ORIGINS=* 时，Starlette 会把请求方任意 Origin 原样回显到
+    Access-Control-Allow-Origin，同时带 allow-credentials: true——任意站点都能
+    带着用户的 Cookie 调本应用的接口。命中通配符时直接关闭凭证。
+    """
+    return "*" not in origins
+
+
 def add_cors_middleware(app: Any) -> None:
+    origins = get_cors_origins()
+    allow_credentials = cors_allows_credentials(origins)
+    if not allow_credentials:
+        logger.warning(
+            "CORS_ORIGINS 含通配符 *，已关闭 allow-credentials（避免任意站点冒用 Cookie）"
+        )
     app.add_middleware(
         CORSMiddleware,
-        allow_origins=get_cors_origins(),
-        allow_credentials=True,
+        allow_origins=origins,
+        allow_credentials=allow_credentials,
         allow_methods=["*"],
         allow_headers=["*"],
     )

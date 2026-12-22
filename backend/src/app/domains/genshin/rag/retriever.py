@@ -9,6 +9,9 @@ from __future__ import annotations
 import copy
 import time
 
+from app.agent.citations import attach_refs
+from app.core.cache import TTLCache
+from app.core.logging import logger
 from app.domains.genshin.config import (
     CANDIDATE_K,
     COLLECTION_NAME,
@@ -24,12 +27,9 @@ from app.domains.genshin.config import (
     SCHEMA_VERSION,
     TOP_K,
 )
-from app.agent.citations import attach_refs
-from app.core.logging import logger
 from app.domains.genshin.rag.embeddings import get_embeddings
 from app.domains.genshin.rag.rerank import rerank
 from app.domains.genshin.rag.vectorstore import search
-from app.core.cache import TTLCache
 
 LOCATION_LABELS = {"table": "表格图", "graph": "人物关系图"}
 SOURCE_SNIPPET_CHARS = 160
@@ -219,7 +219,7 @@ def retrieve_context(query: str, top_k: int = TOP_K) -> tuple[str, list[dict]]:
     sources = attach_refs([item for item, _ in selected])
     blocks = [
         f"[{source['ref']}] 来源：{source['source']}（{source['location']}）\n{content}"
-        for source, (_, content) in zip(sources, selected)
+        for source, (_, content) in zip(sources, selected, strict=False)
     ]
     return "\n\n".join(blocks), sources
 

@@ -9,12 +9,14 @@ from __future__ import annotations
 
 import asyncio
 import time
+from collections.abc import AsyncIterator
 from dataclasses import replace
-from typing import Any, AsyncIterator
+from typing import Any
 
 from app.agent.base import STREAM_EVENTS, BaseMode, ModeConfig, StreamState
 from app.agent.models import map_request_params, reasoning_model_factory
 from app.agent.state import ChatContext
+from app.core.errors import is_timeout
 from app.core.logging import logger
 from app.core.schemas import ChatRequest
 from app.domains.genshin.config import (
@@ -70,7 +72,7 @@ class GenshinMode(BaseMode):
         state = StreamState()
         try:
             agent = await self.get_agent(request.model)
-            thread_config = self.build_config(request.thread_id)
+            thread_config = self.build_config(user_id, request.thread_id)
             if request.regenerate:
                 await self._reset_tail(agent, thread_config)
                 messages: list[Any] = []
@@ -84,6 +86,9 @@ class GenshinMode(BaseMode):
             async for mode, data in self.invoke(agent, messages, thread_config, context):
                 for event, payload in self.translate_chunk(mode, data, state):
                     yield (event, payload)
+            # 收尾兜底与基类一致：模型未按 finish_reason 正常收尾时补发正文/思考。
+            for event, payload in self.settle_pending(state):
+                yield (event, payload)
             answer_text = "".join(state.answer_parts).strip()
             if answer_text:
                 await asyncio.to_thread(self.runtime.session_store.record_answer, user_id, request.thread_id, answer_text, None, "genshin")
@@ -91,11 +96,15 @@ class GenshinMode(BaseMode):
             yield ("done", {"thread_id": request.thread_id, "model": state.model})
         except asyncio.CancelledError:
             if agent is not None:
-                await self._cleanup_after_cancel(agent, self.build_config(request.thread_id))
+                await self._cleanup_after_cancel(agent, self.build_config(user_id, request.thread_id))
             raise
-        except TimeoutError:
-            yield ("error", {"message": "模型响应超时，请稍后重试。"})
         except Exception as exc:
+            # httpx.ReadTimeout / openai.APITimeoutError 都不是内置 TimeoutError
+            # 的子类，必须用统一判定，否则这个分支永远不触发。
+            if is_timeout(exc):
+                logger.warning("考据模型响应超时: %s", exc)
+                yield ("error", {"message": "模型响应超时，请稍后重试。"})
+                return
             logger.exception("考据回答失败")
             yield ("error", {"message": self.friendly_error(exc)})
 

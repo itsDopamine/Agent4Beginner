@@ -11,7 +11,8 @@ Protocol（结构化类型无需显式 implements），只要形状匹配即可�
 
 from __future__ import annotations
 
-from typing import Any, Callable, Protocol, runtime_checkable
+from collections.abc import Callable
+from typing import Any, Protocol, runtime_checkable
 
 
 @runtime_checkable

@@ -13,13 +13,12 @@
 
 from __future__ import annotations
 
+import os
 import shutil
 import sqlite3
 import sys
 import time
 from pathlib import Path
-
-import os
 
 BACKEND_ROOT = Path(__file__).resolve().parents[1]
 SRC_ROOT = BACKEND_ROOT / "src"

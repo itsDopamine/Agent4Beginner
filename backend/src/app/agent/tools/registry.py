@@ -6,7 +6,8 @@ ModeConfig.tools 里登记（见 idoc/后端项目结构优化方案 v2 §5.1）
 
 from __future__ import annotations
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 from app.agent.contracts import ToolLike
 

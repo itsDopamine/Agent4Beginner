@@ -7,12 +7,11 @@ import os
 import subprocess
 import sys
 import unittest
-from pathlib import Path
 from unittest import mock
 
 import httpx
 
-from app.infrastructure.bailian.client import BailianClient, REFRESH_SCRIPT_PATH
+from app.infrastructure.bailian.client import REFRESH_SCRIPT_PATH, BailianClient
 from tests.helpers import TempDirMixin
 
 REF = "session-ref-1"
@@ -110,7 +109,7 @@ class BailianScriptRefreshTests(TempDirMixin, unittest.TestCase):
             self._write_console_token("new-token")
             return subprocess.CompletedProcess(cmd, 0, stdout="[ok] refreshed", stderr="")
 
-        with mock.patch.object(httpx, "post", side_effect=fake_post), mock.patch.object(
+        with mock.patch.object(httpx.Client, "post", side_effect=fake_post), mock.patch.object(
             subprocess, "run", side_effect=fake_run
         ) as run_mock:
             inner = self._client()._console("test.api", {"k": "v"})
@@ -134,7 +133,7 @@ class BailianScriptRefreshTests(TempDirMixin, unittest.TestCase):
                 cmd, 1, stdout="", stderr="[err] OAuth 失败: invalid_grant"
             )
 
-        with mock.patch.object(httpx, "post", side_effect=fake_post), mock.patch.object(
+        with mock.patch.object(httpx.Client, "post", side_effect=fake_post), mock.patch.object(
             subprocess, "run", side_effect=fake_run
         ):
             with self.assertRaises(RuntimeError) as raised:
@@ -152,7 +151,7 @@ class BailianScriptRefreshTests(TempDirMixin, unittest.TestCase):
                 {"data": {"success": False, "errorCode": "BailianGateway.Team.NotAuthorised"}}
             )
 
-        with mock.patch.object(httpx, "post", side_effect=fake_post), mock.patch.object(
+        with mock.patch.object(httpx.Client, "post", side_effect=fake_post), mock.patch.object(
             subprocess, "run"
         ) as run_mock:
             with self.assertRaises(RuntimeError) as raised:
@@ -177,13 +176,28 @@ class BailianScriptRefreshTests(TempDirMixin, unittest.TestCase):
             self._write_console_token("new-token")
             return subprocess.CompletedProcess(cmd, 0, stdout="[ok] refreshed", stderr="")
 
-        with mock.patch.object(httpx, "post", side_effect=fake_post), mock.patch.object(
+        with mock.patch.object(httpx.Client, "post", side_effect=fake_post), mock.patch.object(
             subprocess, "run", side_effect=fake_run
         ) as run_mock:
             inner = self._client()._console("test.api", {})
 
         self.assertEqual(inner["value"], 9)
         run_mock.assert_called_once()
+
+
+class ModelServiceClientReuseTests(unittest.TestCase):
+    """回归：模型列表服务必须复用同一个百炼客户端，否则连接池形同虚设。"""
+
+    def test_client_is_process_singleton(self):
+        from app.services import models as models_service
+
+        original = models_service._bailian_client
+        models_service._bailian_client = None
+        self.addCleanup(setattr, models_service, "_bailian_client", original)
+
+        first = models_service._get_bailian_client()
+        self.assertIs(first, models_service._get_bailian_client())
+        self.assertIsNone(first._http)  # 连接池按需创建，不在构造时握手
 
 
 if __name__ == "__main__":

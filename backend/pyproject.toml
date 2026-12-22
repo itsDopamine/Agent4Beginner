@@ -5,26 +5,24 @@ description = "AI 应用开发学习仓库"
 readme = "README.md"
 requires-python = ">=3.12,<3.13"
 dependencies = [
-    "alibabacloud-oss-v2",
-    "fastapi",
-    "fastmcp>=3.4.12",
-    "httpx",
-    "ipykernel",
+    "alibabacloud-oss-v2>=1.4,<2",
+    "fastapi>=0.115,<1",
+    "httpx>=0.27,<1",
     "jieba>=0.42",
-    "langchain",
-    "langchain-mcp-adapters>=0.3.2",
-    "langchain-openai",
-    "langchain-text-splitters>=1.2.0",
-    "langgraph",
-    "langgraph-checkpoint-sqlite",
-    "milvus-lite>=3.2.2",
-    "mineru>=4.4.6",
-    "notebook",
-    "openai",
-    "pillow>=13.0.0",
-    "pymilvus>=3.0.5",
-    "python-dotenv",
-    "uvicorn",
+    "langchain>=1.5,<2",
+    "langchain-openai>=1.8,<2",
+    "langchain-text-splitters>=1.2,<2",
+    "langgraph>=1.2,<2",
+    "langgraph-checkpoint-sqlite>=3.1,<4",
+    "milvus-lite>=3.2,<4",
+    "mineru>=4.4,<5",
+    "openai>=2.5,<3",
+    "pillow>=13,<14",
+    "pydantic>=2.10,<3",
+    "pymilvus>=3.0,<4",
+    "python-dotenv>=1,<2",
+    "starlette>=1,<2",
+    "uvicorn>=0.30,<1",
 ]
 
 [build-system]
@@ -34,3 +32,46 @@ build-backend = "setuptools.build_meta"
 [tool.setuptools.packages.find]
 where = ["src"]
 include = ["app*"]
+
+[dependency-groups]
+dev = [
+    "fastmcp>=3.4.12",
+    "ipykernel>=7.4",
+    "langchain-mcp-adapters>=0.3.2",
+    "mypy>=1.18.0",
+    "notebook>=7.6",
+    "ruff>=0.14.0",
+]
+
+# ---- 静态检查与格式化 ----
+[tool.ruff]
+line-length = 100
+target-version = "py312"
+src = ["src", "scripts", "tests"]
+# tutorials/ 是课程 notebook，属于参考资料：不做批量格式化与改写。
+extend-exclude = ["tutorials"]
+
+[tool.ruff.lint]
+# E/F 基础规则 + I 导入排序 + UP 语法现代化；不启用 D（文档字符串）避免噪声。
+select = ["E", "F", "I", "UP", "B"]
+ignore = [
+    # 与 FastAPI 依赖注入的写法冲突：路由函数的参数就是依赖声明。
+    "B008",
+    # 业务里大量使用中文注释/文档字符串，line-length 对中文不友好。
+    "E501",
+]
+
+[tool.ruff.lint.per-file-ignores]
+# 测试里大量使用断言与临时目录的宽松写法。
+"tests/*" = ["B011"]
+
+[tool.mypy]
+python_version = "3.12"
+ignore_missing_imports = true
+warn_unused_configs = true
+warn_redundant_casts = true
+no_implicit_optional = true
+check_untyped_defs = false
+# 只做类型一致性检查，不追求严格模式：LangChain/LangGraph 的第三方类型注解不完整。
+files = ["src/app"]
+exclude = ["^src/app/domains/genshin/rag/", "^src/app/infrastructure/bailian/"]

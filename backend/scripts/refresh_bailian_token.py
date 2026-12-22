@@ -34,7 +34,7 @@ import urllib.error
 import urllib.parse
 import urllib.request
 import uuid
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 
 CONSOLE_API = "zeldaEasy.bailian-commerce.freeTrial.queryFreeTierQuota"
 CONSOLE_GATEWAY = "https://bailian-cs.console.aliyun.com"
@@ -115,7 +115,7 @@ def _acs3_headers(
     body: str = "",
     security_token: str = "",
 ) -> dict[str, str]:
-    now = datetime.now(timezone.utc).strftime("%Y-%m-%dT%H:%M:%SZ")
+    now = datetime.now(UTC).strftime("%Y-%m-%dT%H:%M:%SZ")
     hashed_body = hashlib.sha256(body.encode()).hexdigest()
     headers = {
         "host": host,
@@ -348,7 +348,7 @@ def _exchange_sts(oauth: dict, access_token: str) -> dict:
         try:
             parsed = datetime.fromisoformat(expiration.replace("Z", "+00:00"))
             if parsed.tzinfo is None:
-                parsed = parsed.replace(tzinfo=timezone.utc)
+                parsed = parsed.replace(tzinfo=UTC)
             expires_at = int(parsed.timestamp() * 1000)
         except ValueError:
             expires_at = 0

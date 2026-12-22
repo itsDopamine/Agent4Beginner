@@ -2,20 +2,28 @@
 
 浏览器不再直传 OSS，而是把图片交给后端中转：这样体积、类型和频率都能在服务端收口，
 也避免把可写的预签名地址发给匿名客户端。
+
+上传需要身份（游客身份也可以），并按「IP + 用户」双维度限流：只按 IP 限流时，
+换个出口 IP 就能绕过；只按用户限流时，同一 IP 的批量账号仍可刷量。
 """
 
 import asyncio
 import os
 import uuid
-from collections import deque
 from datetime import datetime
-from time import monotonic
 
 import alibabacloud_oss_v2 as oss
-from fastapi import APIRouter, HTTPException, Request
+from fastapi import APIRouter, Depends, HTTPException, Request
 
+from app.api.deps import get_user_id
 from app.core import config  # noqa: F401  # 导入即加载 backend/.env
+from app.core.config import (
+    IMAGE_UPLOAD_RATE_LIMIT,
+    IMAGE_UPLOAD_RATE_WINDOW_SECONDS,
+    IMAGE_UPLOAD_USER_RATE_LIMIT,
+)
 from app.core.logging import logger
+from app.core.ratelimit import SlidingWindowLimiter
 
 router = APIRouter()
 
@@ -41,10 +49,6 @@ OSS_BUCKET = os.getenv("OSS_BUCKET")
 # 单张图片上限，与前端提示保持一致
 MAX_IMAGE_BYTES = 5 * 1024 * 1024
 
-# 每个 IP 每分钟最多申请的上传次数，防止接口被批量刷
-UPLOAD_LIMIT_PER_MINUTE = 20
-RATE_WINDOW_SECONDS = 60
-
 # 按文件头识别真实图片类型，客户端传来的 Content-Type 和扩展名都不可信
 _IMAGE_SIGNATURES = (
     (b"\xff\xd8\xff", "jpg", "image/jpeg"),
@@ -53,7 +57,13 @@ _IMAGE_SIGNATURES = (
     (b"GIF89a", "gif", "image/gif"),
 )
 
-_rate_buckets: dict[str, deque[float]] = {}
+# 进程内滑动窗口限流：IP 与用户各一把闸。
+_ip_limiter = SlidingWindowLimiter(
+    IMAGE_UPLOAD_RATE_LIMIT, IMAGE_UPLOAD_RATE_WINDOW_SECONDS
+)
+_user_limiter = SlidingWindowLimiter(
+    IMAGE_UPLOAD_USER_RATE_LIMIT, IMAGE_UPLOAD_RATE_WINDOW_SECONDS
+)
 
 
 def _detect_image(data: bytes) -> tuple[str, str] | None:
@@ -73,33 +83,15 @@ def _client_ip(request: Request) -> str:
     return request.client.host if request.client else "unknown"
 
 
-def _prune_buckets(now: float) -> None:
-    """定期清理过期的 IP 记录，避免字典无限增长。"""
-    if len(_rate_buckets) <= 1000:
-        return
-    for ip in [ip for ip, bucket in _rate_buckets.items() if not bucket or now - bucket[-1] > RATE_WINDOW_SECONDS]:
-        _rate_buckets.pop(ip, None)
-
-
-def _is_rate_limited(ip: str) -> bool:
-    now = monotonic()
-    _prune_buckets(now)
-    bucket = _rate_buckets.setdefault(ip, deque())
-    while bucket and now - bucket[0] > RATE_WINDOW_SECONDS:
-        bucket.popleft()
-    if len(bucket) >= UPLOAD_LIMIT_PER_MINUTE:
-        return True
-    bucket.append(now)
-    return False
-
-
 @router.post("/images")
-async def upload_image(request: Request):
+async def upload_image(request: Request, user_id: str = Depends(get_user_id)):
     """接收图片字节，校验后转存 OSS，返回可公网访问的地址。"""
     if not OSS_BUCKET:
         raise HTTPException(status_code=500, detail="服务端未配置 OSS_BUCKET")
 
-    if _is_rate_limited(_client_ip(request)):
+    if not _ip_limiter.allow(f"ip:{_client_ip(request)}"):
+        raise HTTPException(status_code=429, detail="上传过于频繁，请稍后再试")
+    if not _user_limiter.allow(f"user:{user_id}"):
         raise HTTPException(status_code=429, detail="上传过于频繁，请稍后再试")
 
     declared_length = request.headers.get("content-length")
@@ -137,7 +129,7 @@ async def upload_image(request: Request):
         )
     except Exception as exc:  # 网络或 OSS 侧错误统一转成可读提示
         logger.error("上传图片到 OSS 失败: %s", exc)
-        raise HTTPException(status_code=502, detail="图片上传失败，请稍后重试")
+        raise HTTPException(status_code=502, detail="图片上传失败，请稍后重试") from exc
 
     return {
         "url": f"https://{OSS_BUCKET}.{OSS_ENDPOINT}/{key}",

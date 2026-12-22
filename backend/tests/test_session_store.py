@@ -7,7 +7,6 @@ import unittest
 
 from app.core.session_store import (
     LEGACY_USER_ID,
-    SessionOwnershipError,
     SessionStore,
     claim_legacy_sessions,
     describe_from_history,
@@ -132,18 +131,39 @@ class SessionStoreTests(TempDirMixin, unittest.TestCase):
         )
 
     def test_record_message_ownership(self):
+        # 会话主键是 (thread_id, user_id)：别的用户用同一个 thread_id 只是
+        # 各自新建一条会话，不会顶掉本用户的记录，也不会读到本用户的内容。
         session = self.store.record_message("u1", "t1", "  第一条   提问  ")
         self.assertEqual(session["title"], "第一条 提问")
         self.assertEqual(session["preview"], "第一条 提问")
-        with self.assertRaises(SessionOwnershipError):
-            self.store.record_message("u2", "t1", "冒名消息")
-        # 原用户仍可继续追加
+        other = self.store.record_message("u2", "t1", "冒名消息")
+        self.assertIsNotNone(other)
+        self.assertEqual(other["title"], "冒名消息")
+        # 原用户仍可继续追加，且自己的会话不受影响
         updated = self.store.record_message("u1", "t1", "追问")
         self.assertEqual(updated["title"], "第一条 提问")
         self.assertEqual(updated["preview"], "追问")
-        self.assertFalse(self.store.record_answer("u2", "t1", "冒名回答"))
         self.assertFalse(self.store.record_answer("u1", "missing", "回答"))
         self.assertTrue(self.store.record_answer("u1", "t1", "助手回答内容"))
+        # u2 有自己的 t1 会话，回答写进自己的会话，不会落到 u1 名下
+        self.assertTrue(self.store.record_answer("u2", "t1", "冒名回答"))
+        self.assertEqual(
+            self.store.list_sessions("u1", query="冒名回答"), []
+        )
+        self.assertEqual(
+            [s["thread_id"] for s in self.store.list_sessions("u2", query="冒名回答")],
+            ["t1"],
+        )
+        # 互相隔离：各看各的会话列表
+        self.assertEqual(
+            [s["thread_id"] for s in self.store.list_sessions("u1")], ["t1"]
+        )
+        self.assertEqual(
+            [s["thread_id"] for s in self.store.list_sessions("u2")], ["t1"]
+        )
+        self.assertEqual(
+            self.store.list_sessions("u1", query="冒名消息"), []
+        )
 
     def test_rename_and_delete_respect_ownership(self):
         self.store.record_message("u1", "t1", "问题")
@@ -266,13 +286,15 @@ class SessionStoreTests(TempDirMixin, unittest.TestCase):
     def test_backfill_only_for_current_user(self):
         con = sqlite3.connect(str(self.db_path))
         con.execute("CREATE TABLE checkpoints (thread_id TEXT)")
+        # checkpoint 用「用户 + 会话」复合键：回填只能看到自己前缀下的键。
         con.executemany(
-            "INSERT INTO checkpoints VALUES (?)", [("old-a",), ("old-b",), ("no-history",)]
+            "INSERT INTO checkpoints VALUES (?)",
+            [("u1::old-a",), ("u1::old-b",), ("u1::no-history",), ("u2::other",)],
         )
         con.commit()
         con.close()
 
-        def describe(thread_id: str):
+        def describe(user_id: str, thread_id: str):
             if thread_id == "no-history":
                 return None
             return {
@@ -283,12 +305,16 @@ class SessionStoreTests(TempDirMixin, unittest.TestCase):
             }
 
         self.assertEqual(self.store.backfill(describe, "u1"), 2)
-        self.assertEqual(self.store.backfill(describe, "u2"), 0)
+        # u2 的 checkpoint 不属于 u1，回填时看不见
+        self.assertEqual(self.store.backfill(describe, "u2"), 1)
         self.assertEqual(
             {s["thread_id"] for s in self.store.list_sessions("u1")},
             {"old-a", "old-b"},
         )
-        self.assertEqual(self.store.list_sessions("u2"), [])
+        self.assertEqual(
+            {s["thread_id"] for s in self.store.list_sessions("u2")},
+            {"other"},
+        )
 
         histories = {
             "old-a": [
@@ -296,7 +322,9 @@ class SessionStoreTests(TempDirMixin, unittest.TestCase):
                 {"role": "assistant", "content": "旧回答正文", "timestamp": 101},
             ]
         }
-        inserted = self.store.backfill_messages("u1", lambda tid: histories.get(tid, []))
+        inserted = self.store.backfill_messages(
+            "u1", lambda uid, tid: histories.get(tid, [])
+        )
         self.assertEqual(inserted, 2)
         self.assertEqual(
             [s["thread_id"] for s in self.store.list_sessions("u1", query="旧回答正文")],
@@ -304,11 +332,11 @@ class SessionStoreTests(TempDirMixin, unittest.TestCase):
         )
         # 已有索引的会话不再重复回填
         self.assertEqual(
-            self.store.backfill_messages("u1", lambda tid: histories.get(tid, [])), 0
+            self.store.backfill_messages("u1", lambda uid, tid: histories.get(tid, [])), 0
         )
         # 其他用户缺少索引也不会回填不属于他的会话
         self.assertEqual(
-            self.store.backfill_messages("u2", lambda tid: histories.get(tid, [])), 0
+            self.store.backfill_messages("u2", lambda uid, tid: histories.get(tid, [])), 0
         )
 
 
