@@ -5,8 +5,8 @@ from __future__ import annotations
 import unittest
 from unittest import mock
 
-from app.core.cache import TTLCache
 from app.agent.citations import bind_registry
+from app.core.cache import TTLCache
 
 
 class FakeClock:

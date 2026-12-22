@@ -10,8 +10,11 @@ import os
 
 import httpx
 
-from app.domains.genshin.config import RERANK_MODEL, RERANK_TIMEOUT, RERANK_URL
 from app.core.logging import logger
+from app.domains.genshin.config import RERANK_MODEL, RERANK_TIMEOUT, RERANK_URL
+
+# 共享的 HTTP 客户端：每次检索都可能触发一次重排，复用连接池省掉重复握手。
+_http_client = httpx.Client(timeout=RERANK_TIMEOUT)
 
 
 def rerank(query: str, hits: list[dict], top_k: int) -> list[dict] | None:
@@ -34,7 +37,7 @@ def rerank(query: str, hits: list[dict], top_k: int) -> list[dict] | None:
         "return_documents": False,
     }
     try:
-        response = httpx.post(
+        response = _http_client.post(
             RERANK_URL,
             headers={
                 "Authorization": f"Bearer {api_key}",

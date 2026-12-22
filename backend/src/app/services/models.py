@@ -8,23 +8,39 @@ from __future__ import annotations
 
 import asyncio
 import os
+import threading
 
-from app.infrastructure.bailian import BailianClient, select_models
 from app.core.cache import TTLCache
-from app.core.logging import logger
 from app.core.config import (
     EXPOSED_MODEL_TYPES,
-    MODELS_EXCLUDE,
     MODEL_TYPES,
+    MODELS_EXCLUDE,
     PREFERRED_MODELS,
     RESULT_LIMIT,
 )
+from app.core.logging import logger
 from app.core.schemas import ModelOption
+from app.infrastructure.bailian import BailianClient, select_models
 
 MODELS_CACHE_TTL = max(0.0, float(os.getenv("AGENT_MODELS_CACHE_TTL", "300")))
 
 _models_cache = TTLCache(maxsize=1, ttl=MODELS_CACHE_TTL) if MODELS_CACHE_TTL > 0 else None
 _last_good_models: list[dict] | None = None
+
+# 百炼客户端复用同一个连接池：每次 _fetch_models_sync 新建实例会让
+# BailianClient.http 的连接池形同虚设（每次查询都重新 TCP + TLS 握手）。
+_bailian_client: BailianClient | None = None
+_bailian_client_lock = threading.Lock()
+
+
+def _get_bailian_client() -> BailianClient:
+    """返回进程内共享的百炼客户端（懒创建，兼容 to_thread 并发调用）。"""
+    global _bailian_client
+    if _bailian_client is None:
+        with _bailian_client_lock:
+            if _bailian_client is None:
+                _bailian_client = BailianClient()
+    return _bailian_client
 
 
 def _default_models() -> list[dict]:
@@ -40,7 +56,7 @@ def _default_models() -> list[dict]:
 
 
 def _fetch_models_sync() -> list[dict]:
-    quotas = BailianClient().list_free_tier_quotas()
+    quotas = _get_bailian_client().list_free_tier_quotas()
     selected = select_models(
         quotas,
         types=EXPOSED_MODEL_TYPES,

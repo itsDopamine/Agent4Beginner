@@ -10,7 +10,13 @@ import tempfile
 from pathlib import Path
 from urllib.parse import urlsplit
 
-from app.core.config import BACKEND_ROOT  # 导入即加载 backend/.env
+from app.core.config import (  # 导入即加载 backend/.env
+    BACKEND_ROOT,
+    _env_nonneg_float,
+    _env_nonneg_int,
+    _env_positive_float,
+    _env_positive_int,
+)
 
 GENSHIN_DIR = Path(__file__).resolve().parents[0]  # backend/src/app/domains/genshin
 PROJECT_ROOT = BACKEND_ROOT                        # backend/
@@ -55,21 +61,25 @@ def _default_rerank_url() -> str:
 
 
 EMBEDDING_MODEL = os.getenv("RAG_EMBEDDING_MODEL") or "text-embedding-v4"
-EMBEDDING_DIM = int(os.getenv("RAG_EMBEDDING_DIM", "1024"))
+# 数值配置统一走 app.core.config 的安全解析：环境变量写错时回退默认值，
+# 而不是让 import 直接崩掉（裸 int()/float() 会抛 ValueError）。
+EMBEDDING_DIM = _env_positive_int("RAG_EMBEDDING_DIM", default=1024)
 HYBRID_ENABLED = _env_bool("RAG_HYBRID_ENABLED", True)
-RRF_K = int(os.getenv("RAG_RRF_K", "60"))
-CANDIDATE_K = int(os.getenv("RAG_CANDIDATE_K", "15"))
-FUSED_K = int(os.getenv("RAG_FUSED_K", "10"))
-TOP_K = int(os.getenv("RAG_TOP_K", "6"))
+RRF_K = _env_positive_int("RAG_RRF_K", default=60)
+CANDIDATE_K = _env_positive_int("RAG_CANDIDATE_K", default=15)
+FUSED_K = _env_positive_int("RAG_FUSED_K", default=10)
+TOP_K = _env_positive_int("RAG_TOP_K", default=6)
 RERANK_ENABLED = _env_bool("RAG_RERANK_ENABLED", True)
 RERANK_MODEL = os.getenv("RAG_RERANK_MODEL") or "qwen3-rerank"
 RERANK_URL = os.getenv("RAG_RERANK_URL") or _default_rerank_url()
-RERANK_TIMEOUT = float(os.getenv("RAG_RERANK_TIMEOUT", "10"))
+RERANK_TIMEOUT = _env_positive_float("RAG_RERANK_TIMEOUT", default=10.0)
 RETRIEVAL_CACHE_ENABLED = _env_bool("RAG_RETRIEVAL_CACHE_ENABLED", True)
-RETRIEVAL_CACHE_TTL = max(0.0, float(os.getenv("RAG_RETRIEVAL_CACHE_TTL", "1800")))
-RETRIEVAL_CACHE_MAXSIZE = max(0, int(os.getenv("RAG_RETRIEVAL_CACHE_MAXSIZE", "256")))
-PDF_PART_PAGES = min(200, max(1, int(os.getenv("RAG_PDF_PART_PAGES", "200"))))
-PDF_PART_BYTES = int(os.getenv("RAG_PDF_PART_BYTES", str(200 * 1024 * 1024)))
+RETRIEVAL_CACHE_TTL = _env_nonneg_float("RAG_RETRIEVAL_CACHE_TTL", default=1800.0)
+RETRIEVAL_CACHE_MAXSIZE = _env_nonneg_int("RAG_RETRIEVAL_CACHE_MAXSIZE", default=256)
+PDF_PART_PAGES = min(200, _env_positive_int("RAG_PDF_PART_PAGES", default=200))
+PDF_PART_BYTES = _env_positive_int(
+    "RAG_PDF_PART_BYTES", default=200 * 1024 * 1024
+)
 
 # collection：dense + BM25 sparse；schema 变化需新建 collection。
 SCHEMA_VERSION = 2
@@ -79,8 +89,8 @@ COLLECTION_NAME = os.getenv("GENSHIN_COLLECTION") or "genshin_lore"
 VISION_MODEL = os.getenv("GENSHIN_VISION_MODEL") or os.getenv("QWEN_OMNI_MODEL")
 
 # 考据模式模型调用参数。
-MODEL_TIMEOUT = max(1.0, float(os.getenv("GENSHIN_MODEL_TIMEOUT", "60")))
-MODEL_MAX_RETRIES = max(0, int(os.getenv("GENSHIN_MODEL_MAX_RETRIES", "1")))
+MODEL_TIMEOUT = _env_positive_float("GENSHIN_MODEL_TIMEOUT", default=60.0)
+MODEL_MAX_RETRIES = _env_nonneg_int("GENSHIN_MODEL_MAX_RETRIES", default=1)
 
 
 def _env_optional_float(name: str) -> float | None:

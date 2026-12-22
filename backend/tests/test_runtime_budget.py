@@ -4,11 +4,12 @@ from __future__ import annotations
 
 import unittest
 
-from app.agent.base import BASE_MODE_CONFIG, ModeConfig, BaseMode
-from app.core import config as app_config
-from app.agent.middleware.context import ContextMiddleware
-from app.agent.middleware import base_middleware
 from langchain.agents.middleware import ModelCallLimitMiddleware, ToolCallLimitMiddleware
+
+from app.agent.base import BASE_MODE_CONFIG, BaseMode, ModeConfig
+from app.agent.middleware import base_middleware
+from app.agent.middleware.context import ContextMiddleware
+from app.core import config as app_config
 
 
 class _RuntimeStub:
