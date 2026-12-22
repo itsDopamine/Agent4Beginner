@@ -2,9 +2,10 @@
 
 from __future__ import annotations
 
-from app.domains.genshin.rag import loaders
-from app.domains.genshin.rag.contracts import ParsedDocument, SourceSpec
-from app.domains.genshin.rag.sources.base import BaseAdapter, require_path
+from app.rag import loaders
+from app.rag.config import RagProfile
+from app.rag.contracts import ParsedDocument, SourceSpec
+from app.rag.sources.base import BaseAdapter, require_path
 
 
 class ImageAdapter(BaseAdapter):
@@ -12,7 +13,13 @@ class ImageAdapter(BaseAdapter):
     suffixes = loaders.IMAGE_SUFFIXES
     default_doc_type = "table"
 
-    def parse(self, spec: SourceSpec, *, force: bool = False) -> ParsedDocument:
+    def parse(
+        self,
+        spec: SourceSpec,
+        *,
+        force: bool = False,
+        profile: RagProfile | None = None,
+    ) -> ParsedDocument:
         path = require_path(spec)
         doc_type = spec.doc_type if spec.doc_type in ("table", "graph") else self.default_doc_type
         text = self.cached_text(
@@ -20,7 +27,8 @@ class ImageAdapter(BaseAdapter):
             "image",
             doc_type,
             force=force,
-            parse_fn=lambda: loaders.load_image_text(path, doc_type),
+            parse_fn=lambda: loaders.load_image_text(path, doc_type, profile),
+            profile=profile,
         )
         return self.document(
             spec,

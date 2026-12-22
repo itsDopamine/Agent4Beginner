@@ -14,22 +14,17 @@ import json
 from pathlib import Path
 
 from app.core.logging import logger
-from app.domains.genshin.config import (
-    EMBEDDING_DIM,
-    EMBEDDING_MODEL,
-    INGEST_STATE_PATH,
-    SCHEMA_VERSION,
-)
-from app.domains.genshin.rag import loaders, splitters
-from app.domains.genshin.rag.contracts import (
+from app.rag import loaders, splitters
+from app.rag.config import RagProfile, default_profile
+from app.rag.contracts import (
     ParsedDocument,
     SourceSpec,
     UpdateResult,
 )
-from app.domains.genshin.rag.embeddings import get_embeddings
-from app.domains.genshin.rag.manifest import load_specs
-from app.domains.genshin.rag.sources import get_adapter
-from app.domains.genshin.rag.vectorstore import (
+from app.rag.embeddings import get_embeddings
+from app.rag.manifest import load_specs
+from app.rag.sources import get_adapter
+from app.rag.vectorstore import (
     delete_by_ids,
     drop_collection,
     ensure_collection,
@@ -55,18 +50,24 @@ class UpdateFailed(RuntimeError):
         super().__init__("RAG 更新失败：" + "；".join(result.failures))
 
 
-def empty_state(splitter_version: int) -> dict:
+def empty_state(splitter_version: int, profile: RagProfile | None = None) -> dict:
+    p = profile or default_profile()
     return {
-        "schema_version": SCHEMA_VERSION,
-        "embedding_model": EMBEDDING_MODEL,
+        "schema_version": p.schema_version,
+        "embedding_model": p.embedding_model,
         "splitter_version": splitter_version,
         "sources": {},
     }
 
 
-def load_state(path: Path, splitter_version: int) -> dict:
+def load_state(
+    path: Path,
+    splitter_version: int,
+    profile: RagProfile | None = None,
+) -> dict:
+    p = profile or default_profile()
     if not path.exists():
-        return empty_state(splitter_version)
+        return empty_state(splitter_version, p)
     try:
         state = json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -77,14 +78,14 @@ def load_state(path: Path, splitter_version: int) -> dict:
     schema = state.get("schema_version")
     embedding = state.get("embedding_model")
     stored_splitter = state.get("splitter_version")
-    if schema != SCHEMA_VERSION:
+    if schema != p.schema_version:
         raise RebuildRequired(
-            f"入库状态 schema_version={schema}，当前={SCHEMA_VERSION}；"
+            f"入库状态 schema_version={schema}，当前={p.schema_version}；"
             "请使用 --mode full 重建"
         )
-    if embedding != EMBEDDING_MODEL:
+    if embedding != p.embedding_model:
         raise RebuildRequired(
-            f"入库状态 embedding_model={embedding}，当前={EMBEDDING_MODEL}；"
+            f"入库状态 embedding_model={embedding}，当前={p.embedding_model}；"
             "请使用 --mode full 重建"
         )
     if stored_splitter is not None and stored_splitter != splitter_version:
@@ -101,8 +102,9 @@ def save_state(path: Path, state: dict) -> None:
     path.write_text(json.dumps(state, ensure_ascii=False, indent=2), encoding="utf-8")
 
 
-def index_version(splitter_version: int) -> str:
-    raw = f"{splitter_version}:{EMBEDDING_MODEL}:{EMBEDDING_DIM}:{SCHEMA_VERSION}"
+def index_version(splitter_version: int, profile: RagProfile | None = None) -> str:
+    p = profile or default_profile()
+    raw = f"{splitter_version}:{p.embedding_model}:{p.embedding_dim}:{p.schema_version}"
     return hashlib.sha256(raw.encode("utf-8")).hexdigest()
 
 
@@ -140,27 +142,31 @@ class RagUpdateService:
     def __init__(
         self,
         *,
+        profile: RagProfile | None = None,
         manifest_path: Path | str | None = None,
         assets_dir: Path | str | None = None,
         state_path: Path | str | None = None,
         splitter_version: int | None = None,
     ) -> None:
+        self.profile = profile or default_profile()
         self.manifest_path = manifest_path
         self.assets_dir = assets_dir
-        self.state_path = Path(state_path) if state_path else Path(INGEST_STATE_PATH)
+        self.state_path = Path(state_path) if state_path else self.profile.state_path
         self.splitter_version = (
-            splitter_version if splitter_version is not None else splitters.SPLITTER_VERSION
+            splitter_version
+            if splitter_version is not None
+            else self.profile.splitter_version
         )
 
     def specs(self, only_ids: set[str] | None = None) -> list[SourceSpec]:
-        specs = load_specs(self.manifest_path, self.assets_dir)
+        specs = load_specs(self.manifest_path, self.assets_dir, profile=self.profile)
         if only_ids is not None:
             specs = [spec for spec in specs if spec.id in only_ids]
         return specs
 
     @property
     def version(self) -> str:
-        return index_version(self.splitter_version)
+        return index_version(self.splitter_version, self.profile)
 
     def update(
         self,
@@ -196,15 +202,17 @@ class RagUpdateService:
             activate=activate,
         )
 
-    @staticmethod
-    def _pdf_part_keys(spec: SourceSpec) -> set[str]:
+    def _pdf_part_keys(self, spec: SourceSpec) -> set[str]:
         if spec.kind != "pdf":
             return set()
         path = spec.path
         if path is None or not path.is_file():
             return set()
         return {
-            f"{start}-{end}" for start, end in loaders.pdf_part_ranges(loaders.pdf_page_count(path))
+            f"{start}-{end}"
+            for start, end in loaders.pdf_part_ranges(
+                loaders.pdf_page_count(path), profile=self.profile
+            )
         }
 
     def _chunks_for(self, parsed: ParsedDocument, part) -> list[dict]:
@@ -233,16 +241,22 @@ class RagUpdateService:
         return chunks
 
     def _write(self, chunks: list[dict], collection: str) -> int:
-        embeddings = get_embeddings()
+        embeddings = get_embeddings(self.profile)
         written = 0
         for start in range(0, len(chunks), EMBED_BATCH):
             batch = chunks[start:start + EMBED_BATCH]
             vectors = embeddings.embed_documents([chunk["content"] for chunk in batch])
-            written += upsert_chunks(batch, vectors, collection_name=collection)
+            written += upsert_chunks(
+                batch, vectors, collection_name=collection, profile=self.profile
+            )
         return written
 
     def _delete(self, ids: list[str], collection: str) -> int:
-        return delete_by_ids(ids, collection_name=collection) if ids else 0
+        return (
+            delete_by_ids(ids, collection_name=collection, profile=self.profile)
+            if ids
+            else 0
+        )
 
     def _index_document(
         self,
@@ -339,9 +353,12 @@ class IncrementalStrategy:
         activate: bool = True,
     ) -> UpdateResult:
         del activate  # 增量始终写入当前活跃 collection
-        result = UpdateResult(mode=self.mode, total=len(specs), dry_run=dry_run)
-        state = load_state(self.service.state_path, self.service.splitter_version)
-        collection = target_collection or get_active_collection()
+        profile = self.service.profile
+        result = UpdateResult(
+            mode=self.mode, total=len(specs), dry_run=dry_run, rag_id=profile.rag_id
+        )
+        state = load_state(self.service.state_path, self.service.splitter_version, profile)
+        collection = target_collection or get_active_collection(profile)
         result.collection = collection
         version = self.service.version
         declared: set[str] = set()
@@ -359,7 +376,7 @@ class IncrementalStrategy:
                         result.notes.append(f"{spec.id}：网页需联网检查正文变化（dry-run 未抓取）")
                         result.unchanged += 1
                         continue
-                    parsed = adapter.parse(spec, force=force)
+                    parsed = adapter.parse(spec, force=force, profile=profile)
                     if self.service._source_current(old, parsed.fingerprint, version) and not force:
                         result.unchanged += 1
                         continue
@@ -372,7 +389,7 @@ class IncrementalStrategy:
                             _collect_ids(old), collection
                         )
                         old = {}
-                    parsed = adapter.parse(spec, force=force)
+                    parsed = adapter.parse(spec, force=force, profile=profile)
 
                 if part_keys is not None and spec.kind == "pdf":
                     parsed.parts = [
@@ -436,8 +453,11 @@ class FullStrategy:
         activate: bool = True,
     ) -> UpdateResult:
         del only_ids  # 全量始终重建全部已声明来源
-        result = UpdateResult(mode=self.mode, total=len(specs), dry_run=dry_run)
-        previous = get_active_collection()
+        profile = self.service.profile
+        result = UpdateResult(
+            mode=self.mode, total=len(specs), dry_run=dry_run, rag_id=profile.rag_id
+        )
+        previous = get_active_collection(profile)
         target = target_collection or previous
         result.collection = target
 
@@ -449,15 +469,15 @@ class FullStrategy:
             result.notes.extend(f"将写入素材：{spec.id}" for spec in specs)
             return result
 
-        drop_collection(collection_name=target)
-        ensure_collection(collection_name=target)
+        drop_collection(collection_name=target, profile=profile)
+        ensure_collection(collection_name=target, profile=profile)
 
-        state = empty_state(self.service.splitter_version)
+        state = empty_state(self.service.splitter_version, profile)
         version = self.service.version
         for spec in specs:
             adapter = get_adapter(spec.kind)
             try:
-                parsed = adapter.parse(spec, force=force)
+                parsed = adapter.parse(spec, force=force, profile=profile)
                 if part_keys is not None and spec.kind == "pdf":
                     parsed.parts = [
                         part for part in parsed.parts if part.key in part_keys
@@ -483,8 +503,8 @@ class FullStrategy:
 
         save_state(self.service.state_path, state)
         if activate:
-            set_active_collection(target)
-            reload_client()
+            set_active_collection(target, profile)
+            reload_client(profile)
             result.notes.append(f"活跃 collection 已切换为 {target}")
         return result
 

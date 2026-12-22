@@ -10,8 +10,9 @@ import re
 import zipfile
 from xml.etree import ElementTree as ET
 
-from app.domains.genshin.rag.contracts import ParsedDocument, SourceSpec
-from app.domains.genshin.rag.sources.base import BaseAdapter, require_path
+from app.rag.config import RagProfile
+from app.rag.contracts import ParsedDocument, SourceSpec
+from app.rag.sources.base import BaseAdapter, require_path
 
 _W_NS = "{http://schemas.openxmlformats.org/wordprocessingml/2006/main}"
 _A_NS = "{http://schemas.openxmlformats.org/drawingml/2006/main}"
@@ -60,10 +61,15 @@ def _docx_text(path) -> str:
     return "\n\n".join(lines)
 
 
+def _number_after(prefix: str, name: str) -> int:
+    match = re.search(rf"{prefix}(\d+)\.xml", name)
+    return int(match.group(1)) if match else 0
+
+
 def _pptx_text(path) -> str:
     with zipfile.ZipFile(path) as zf:
         slides = [name for name in zf.namelist() if re.fullmatch(r"ppt/slides/slide\d+\.xml", name)]
-        slides.sort(key=lambda n: int(re.search(r"slide(\d+)\.xml", n).group(1)))
+        slides.sort(key=lambda n: _number_after("slide", n))
         lines: list[str] = []
         for index, name in enumerate(slides, start=1):
             root = ET.fromstring(zf.read(name))
@@ -101,14 +107,14 @@ def _xlsx_text(path) -> str:
             for sheet in wb.iter(f"{_S_NS}sheet"):
                 name = sheet.attrib.get("name", "工作表")
                 rid = sheet.attrib.get(f"{_R_NS}id", "")
-                target = rels.get(rid)
-                if target and target in zf.namelist():
+                sheet_target = rels.get(rid)
+                if sheet_target and sheet_target in zf.namelist():
                     sheet_names.append(name)
-                    sheet_paths.append(target)
+                    sheet_paths.append(sheet_target)
         if not sheet_paths:
             sheet_paths = sorted(
                 (n for n in zf.namelist() if re.fullmatch(r"xl/worksheets/sheet\d+\.xml", n)),
-                key=lambda n: int(re.search(r"sheet(\d+)\.xml", n).group(1)),
+                key=lambda n: _number_after("sheet", n),
             )
             sheet_names = [f"工作表{i}" for i in range(1, len(sheet_paths) + 1)]
 
@@ -155,7 +161,13 @@ class _OfficeAdapter(BaseAdapter):
     reader = staticmethod(lambda path: "")
     default_doc_type = "document"
 
-    def parse(self, spec: SourceSpec, *, force: bool = False) -> ParsedDocument:
+    def parse(
+        self,
+        spec: SourceSpec,
+        *,
+        force: bool = False,
+        profile: RagProfile | None = None,
+    ) -> ParsedDocument:
         path = require_path(spec)
         text = self.cached_text(
             spec,
@@ -163,6 +175,7 @@ class _OfficeAdapter(BaseAdapter):
             self.default_doc_type,
             force=force,
             parse_fn=lambda: self.reader(path),
+            profile=profile,
         )
         return self.document(
             spec,

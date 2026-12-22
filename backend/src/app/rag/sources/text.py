@@ -2,8 +2,9 @@
 
 from __future__ import annotations
 
-from app.domains.genshin.rag.contracts import ParsedDocument, SourceSpec
-from app.domains.genshin.rag.sources.base import BaseAdapter, require_path
+from app.rag.config import RagProfile
+from app.rag.contracts import ParsedDocument, SourceSpec
+from app.rag.sources.base import BaseAdapter, require_path
 
 
 class TextAdapter(BaseAdapter):
@@ -11,7 +12,13 @@ class TextAdapter(BaseAdapter):
     suffixes = frozenset({".txt", ".md", ".markdown"})
     default_doc_type = "text"
 
-    def parse(self, spec: SourceSpec, *, force: bool = False) -> ParsedDocument:
+    def parse(
+        self,
+        spec: SourceSpec,
+        *,
+        force: bool = False,
+        profile: RagProfile | None = None,
+    ) -> ParsedDocument:
         path = require_path(spec)
         text = self.cached_text(
             spec,
@@ -19,6 +26,7 @@ class TextAdapter(BaseAdapter):
             self.default_doc_type,
             force=force,
             parse_fn=lambda: path.read_text(encoding="utf-8", errors="replace"),
+            profile=profile,
         )
         return self.document(
             spec,

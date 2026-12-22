@@ -1,7 +1,7 @@
 """RAG 素材声明层。
 
 优先读取 manifest.json；没有清单时递归扫描素材目录并按后缀自动路由。
-清单是可移植的声明：相对路径以 GENSHIN_ASSETS_DIR 为基准，找不到时再以
+清单是可移植的声明：相对路径以 profile.assets_dir 为基准，找不到时再以
 清单文件所在目录为基准，因此移动素材目录不需要改代码。
 """
 
@@ -12,9 +12,10 @@ from collections import Counter
 from pathlib import Path
 from typing import Any
 
-from app.domains.genshin.config import ASSETS_DIR, MANIFEST_PATH, PROJECT_ROOT
-from app.domains.genshin.rag.contracts import SourceSpec
-from app.domains.genshin.rag.sources import (
+from app.core.config import BACKEND_ROOT
+from app.rag.config import RagProfile, default_profile
+from app.rag.contracts import SourceSpec
+from app.rag.sources import (
     get_adapter,
     kind_for_suffix,
     load_external,
@@ -45,17 +46,21 @@ def _as_bool(value: Any, default: bool = True) -> bool:
     return str(value).strip().lower() in {"1", "true", "yes", "on"}
 
 
-def _image_doc_type(raw_doc_type: str | None, path: Path) -> str:
+def _image_doc_type(raw_doc_type: str | None, path: Path, *, legacy: bool = False) -> str:
     if raw_doc_type in ("table", "graph"):
         return raw_doc_type
-    prefix = path.stem.split(".")[0]
-    return LEGACY_IMAGE_DOC_TYPES.get(prefix, "table")
+    if legacy:
+        prefix = path.stem.split(".")[0]
+        return LEGACY_IMAGE_DOC_TYPES.get(prefix, "table")
+    return "table"
 
 
 def _normalize_spec(
     raw: dict[str, Any],
     manifest_path: Path,
     assets_dir: Path,
+    *,
+    legacy: bool = False,
 ) -> SourceSpec:
     if not isinstance(raw, dict):
         raise ValueError(f"manifest 中的 sources 条目必须是对象：{raw!r}")
@@ -93,7 +98,7 @@ def _normalize_spec(
     raw_doc_type = raw.get("doc_type")
     doc_type = str(raw_doc_type).strip() if raw_doc_type else adapter.default_doc_type
     if kind == "image":
-        doc_type = _image_doc_type(doc_type, path)  # type: ignore[arg-type]
+        doc_type = _image_doc_type(doc_type, path, legacy=legacy)  # type: ignore[arg-type]
 
     metadata = raw.get("metadata") or {}
     if not isinstance(metadata, dict):
@@ -110,7 +115,12 @@ def _normalize_spec(
     )
 
 
-def _from_manifest(manifest_path: Path, assets_dir: Path) -> list[SourceSpec]:
+def _from_manifest(
+    manifest_path: Path,
+    assets_dir: Path,
+    *,
+    legacy: bool = False,
+) -> list[SourceSpec]:
     try:
         data = json.loads(manifest_path.read_text(encoding="utf-8"))
     except (OSError, ValueError) as exc:
@@ -127,11 +137,14 @@ def _from_manifest(manifest_path: Path, assets_dir: Path) -> list[SourceSpec]:
     if not isinstance(raw_sources, list):
         raise ValueError(f"manifest.sources 必须是数组或对象：{manifest_path}")
 
-    specs = [_normalize_spec(item, manifest_path, assets_dir) for item in raw_sources]
+    specs = [
+        _normalize_spec(item, manifest_path, assets_dir, legacy=legacy)
+        for item in raw_sources
+    ]
     return [spec for spec in specs if spec.enabled]
 
 
-def _discover(assets_dir: Path) -> list[SourceSpec]:
+def _discover(assets_dir: Path, *, legacy: bool = False) -> list[SourceSpec]:
     if not assets_dir.is_dir():
         return []
     paths = sorted((path for path in assets_dir.rglob("*") if path.is_file()), key=lambda p: str(p))
@@ -148,7 +161,7 @@ def _discover(assets_dir: Path) -> list[SourceSpec]:
         )
         doc_type = "text"
         if kind == "image":
-            doc_type = _image_doc_type(None, path)
+            doc_type = _image_doc_type(None, path, legacy=legacy)
         specs.append(
             SourceSpec(
                 id=source_id,
@@ -166,19 +179,26 @@ def load_specs(
     assets_dir: Path | str | None = None,
     *,
     external_adapters: bool = True,
+    profile: RagProfile | None = None,
 ) -> list[SourceSpec]:
     """加载启用中的素材声明；manifest 不存在时自动发现素材目录。"""
+    p = profile or default_profile()
     if external_adapters:
-        load_external()
+        load_external(p.adapter_modules)
 
-    manifest = Path(manifest_path).expanduser() if manifest_path else Path(MANIFEST_PATH)
-    assets = Path(assets_dir).expanduser() if assets_dir else Path(ASSETS_DIR)
+    manifest = Path(manifest_path).expanduser() if manifest_path else p.manifest_path
+    assets = Path(assets_dir).expanduser() if assets_dir else p.assets_dir
     if not manifest.is_absolute():
-        manifest = PROJECT_ROOT / manifest
+        manifest = BACKEND_ROOT / manifest
     if not assets.is_absolute():
-        assets = PROJECT_ROOT / assets
+        assets = BACKEND_ROOT / assets
 
-    specs = _from_manifest(manifest, assets) if manifest.is_file() else _discover(assets)
+    legacy = p.rag_id == "genshin"
+    specs = (
+        _from_manifest(manifest, assets, legacy=legacy)
+        if manifest.is_file()
+        else _discover(assets, legacy=legacy)
+    )
     seen: set[str] = set()
     for spec in specs:
         if spec.id in seen:

@@ -8,9 +8,10 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from app.domains.genshin.rag import loaders
-from app.domains.genshin.rag.contracts import ParsedDocument, SourceSpec
-from app.domains.genshin.rag.sources.base import BaseAdapter
+from app.rag import loaders
+from app.rag.config import RagProfile
+from app.rag.contracts import ParsedDocument, SourceSpec
+from app.rag.sources.base import BaseAdapter
 
 MAX_HTML_BYTES = 2 * 1024 * 1024
 _URL_TIMEOUT = 15.0
@@ -64,7 +65,14 @@ class UrlAdapter(BaseAdapter):
         # 不联网做指纹：每次更新都重新抓取，网页内容变化自然被检测。
         return hashlib.sha256((spec.url or spec.id).encode("utf-8")).hexdigest()
 
-    def parse(self, spec: SourceSpec, *, force: bool = False) -> ParsedDocument:
+    def parse(
+        self,
+        spec: SourceSpec,
+        *,
+        force: bool = False,
+        profile: RagProfile | None = None,
+    ) -> ParsedDocument:
+        del force, profile
         if not spec.url:
             raise ValueError(f"URL 来源缺少 url 字段：{spec.id}")
         parts = urlsplit(spec.url)

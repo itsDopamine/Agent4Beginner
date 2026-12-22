@@ -14,7 +14,7 @@ from pathlib import Path
 
 from app.core.logging import setup_logging
 from app.domains.genshin.config import TOP_K
-from app.domains.genshin.rag.retriever import get_hits
+from app.rag.retriever import get_hits
 
 # 评估集：query + 期望命中关键词（任一命中即算相关）+ 类型/来源过滤 + 分类
 CASES: list[dict] = [

@@ -1,116 +1,58 @@
 """考据领域（genshin）的专属配置。
 
-MILVUS_URI 是通用环境变量，但默认路径由各 RAG 域自己决定。
-素材、索引与清单路径均支持环境变量覆盖，默认仍落在 src/data/genshin_lore，
-与既有数据完全兼容，不因素材位置调整而改动代码。
+RAG 通用引擎与 profile 注册在 app/rag/config.py；本模块把 genshin profile
+的 RAG 路径/版本/检索参数再导出为旧常量名，兼容既有领域代码与环境变量。
+领域自有模型调用参数（MODEL_*）与视觉模型仍留在这里。
 """
 
 from __future__ import annotations
 
 import os
-import tempfile
-from pathlib import Path
-from urllib.parse import urlsplit
 
-from app.core.config import (  # 导入即加载 backend/.env
-    BACKEND_ROOT,
-    _env_nonneg_float,
+from app.core.config import (
     _env_nonneg_int,
     _env_positive_float,
-    _env_positive_int,
 )
+from app.rag.config import default_profile
 
-GENSHIN_DIR = Path(__file__).resolve().parents[0]  # backend/src/app/domains/genshin
-PROJECT_ROOT = BACKEND_ROOT                        # backend/
+_profile = default_profile()
 
+# RAG 路径与版本：来自 genshin profile（兼容 GENSHIN_* 环境变量）
+ASSETS_DIR = _profile.assets_dir
+DB_DIR = _profile.db_dir
+CACHE_DIR = _profile.cache_dir
+TMP_DIR = _profile.tmp_dir
+INGEST_STATE_PATH = _profile.state_path
+MANIFEST_PATH = _profile.manifest_path
 
-def _env_csv(name: str, default: str = "") -> list[str]:
-    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+# Milvus 与检索参数
+MILVUS_URI = _profile.milvus_uri
+MILVUS_TOKEN = _profile.milvus_token
+EMBEDDING_MODEL = _profile.embedding_model
+EMBEDDING_DIM = _profile.embedding_dim
+HYBRID_ENABLED = _profile.hybrid_enabled
+RRF_K = _profile.rrf_k
+CANDIDATE_K = _profile.candidate_k
+FUSED_K = _profile.fused_k
+TOP_K = _profile.top_k
+RERANK_ENABLED = _profile.rerank_enabled
+RERANK_MODEL = _profile.rerank_model
+RERANK_URL = _profile.rerank_url
+RERANK_TIMEOUT = _profile.rerank_timeout
+RETRIEVAL_CACHE_ENABLED = _profile.retrieval_cache_enabled
+RETRIEVAL_CACHE_TTL = _profile.retrieval_cache_ttl
+RETRIEVAL_CACHE_MAXSIZE = _profile.retrieval_cache_maxsize
+PDF_PART_PAGES = _profile.pdf_part_pages
+PDF_PART_BYTES = _profile.pdf_part_bytes
 
-
-def _env_bool(name: str, default: bool) -> bool:
-    value = os.getenv(name)
-    if value is None:
-        return default
-    return value.strip().lower() in {"1", "true", "yes", "on"}
-
-
-def _env_path(name: str, default: Path) -> Path:
-    """路径配置：相对路径以 backend/ 为基准，绝对路径原样使用。"""
-    raw = (os.getenv(name) or "").strip()
-    if not raw:
-        return default
-    path = Path(raw).expanduser()
-    return path if path.is_absolute() else (BACKEND_ROOT / path)
-
-
-ASSETS_DIR = _env_path("GENSHIN_ASSETS_DIR", GENSHIN_DIR / "assets")
-DB_DIR = _env_path("GENSHIN_DB_DIR", PROJECT_ROOT / "src" / "data" / "genshin_lore")
-CACHE_DIR = _env_path("GENSHIN_RAG_CACHE_DIR", DB_DIR / "ingest_cache")
-TMP_DIR = _env_path("GENSHIN_RAG_TMP_DIR", DB_DIR / "tmp")
-INGEST_STATE_PATH = _env_path("GENSHIN_RAG_STATE", DB_DIR / "ingest_state.json")
-MANIFEST_PATH = _env_path("GENSHIN_RAG_MANIFEST", DB_DIR / "manifest.json")
-
-for _dir in (DB_DIR, CACHE_DIR, TMP_DIR, ASSETS_DIR, INGEST_STATE_PATH.parent, MANIFEST_PATH.parent):
-    _dir.mkdir(parents=True, exist_ok=True)
-
-# jieba 等库默认写系统临时目录，这里重定向到工程内，避免写 C 盘。
-os.environ["TMP"] = str(TMP_DIR)
-os.environ["TEMP"] = str(TMP_DIR)
-tempfile.tempdir = str(TMP_DIR)
-
-# Milvus Lite 默认落在工程内的 db 目录；配置 MILVUS_URI 后可切到 Standalone。
-MILVUS_URI = os.getenv("MILVUS_URI") or str(DB_DIR / "milvus.db")
-MILVUS_TOKEN = os.getenv("MILVUS_TOKEN") or ""
-if "://" not in MILVUS_URI:
-    Path(MILVUS_URI).parent.mkdir(parents=True, exist_ok=True)
-
-
-def _default_rerank_url() -> str:
-    base = (os.getenv("DASHSCOPE_BASE_URL") or "").strip()
-    if not base:
-        return ""
-    parts = urlsplit(base)
-    if not parts.scheme or not parts.netloc:
-        return ""
-    return f"{parts.scheme}://{parts.netloc}/compatible-api/v1/reranks"
-
-
-EMBEDDING_MODEL = os.getenv("RAG_EMBEDDING_MODEL") or "text-embedding-v4"
-# 数值配置统一走 app.core.config 的安全解析：环境变量写错时回退默认值，
-# 而不是让 import 直接崩掉（裸 int()/float() 会抛 ValueError）。
-EMBEDDING_DIM = _env_positive_int("RAG_EMBEDDING_DIM", default=1024)
-HYBRID_ENABLED = _env_bool("RAG_HYBRID_ENABLED", True)
-RRF_K = _env_positive_int("RAG_RRF_K", default=60)
-CANDIDATE_K = _env_positive_int("RAG_CANDIDATE_K", default=15)
-FUSED_K = _env_positive_int("RAG_FUSED_K", default=10)
-TOP_K = _env_positive_int("RAG_TOP_K", default=6)
-RERANK_ENABLED = _env_bool("RAG_RERANK_ENABLED", True)
-RERANK_MODEL = os.getenv("RAG_RERANK_MODEL") or "qwen3-rerank"
-RERANK_URL = os.getenv("RAG_RERANK_URL") or _default_rerank_url()
-RERANK_TIMEOUT = _env_positive_float("RAG_RERANK_TIMEOUT", default=10.0)
-RETRIEVAL_CACHE_ENABLED = _env_bool("RAG_RETRIEVAL_CACHE_ENABLED", True)
-RETRIEVAL_CACHE_TTL = _env_nonneg_float("RAG_RETRIEVAL_CACHE_TTL", default=1800.0)
-RETRIEVAL_CACHE_MAXSIZE = _env_nonneg_int("RAG_RETRIEVAL_CACHE_MAXSIZE", default=256)
-PDF_PART_PAGES = min(200, _env_positive_int("RAG_PDF_PART_PAGES", default=200))
-PDF_PART_BYTES = _env_positive_int(
-    "RAG_PDF_PART_BYTES", default=200 * 1024 * 1024
-)
-
-# collection：dense + BM25 sparse；schema 变化需新建 collection。
-# 版本外置，升级时改环境变量即可触发索引失效，无需改代码。
-SCHEMA_VERSION = _env_positive_int("GENSHIN_RAG_SCHEMA_VERSION", default=2)
-COLLECTION_NAME = os.getenv("GENSHIN_COLLECTION") or "genshin_lore"
-
-# 在线更新预留（默认关闭；当前仍以离线 CLI 入库为主）。
-# 开启后 /api/v1/rag/update 与 /api/v1/rag/reload 需登录且命中白名单。
-ONLINE_UPDATE_ENABLED = _env_bool("GENSHIN_RAG_ONLINE_UPDATE", False)
-ONLINE_UPDATE_USERS = set(_env_csv("GENSHIN_RAG_UPDATE_USERS"))
-# 外部适配器模块入口（逗号分隔的 Python 模块路径，模块暴露 ADAPTERS 或 register()）。
-ADAPTER_MODULES = _env_csv("GENSHIN_RAG_ADAPTER_MODULES")
+SCHEMA_VERSION = _profile.schema_version
+COLLECTION_NAME = _profile.collection
+ONLINE_UPDATE_ENABLED = _profile.online_update_enabled
+ONLINE_UPDATE_USERS = set(_profile.online_update_users)
+ADAPTER_MODULES = list(_profile.adapter_modules)
 
 # 考据域离线图片解析模型。
-VISION_MODEL = os.getenv("GENSHIN_VISION_MODEL") or os.getenv("QWEN_OMNI_MODEL")
+VISION_MODEL = _profile.vision_model
 
 # 考据模式模型调用参数。
 MODEL_TIMEOUT = _env_positive_float("GENSHIN_MODEL_TIMEOUT", default=60.0)
