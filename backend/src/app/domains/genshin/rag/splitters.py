@@ -11,7 +11,9 @@ from collections import OrderedDict
 
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
-SPLITTER_VERSION = 2
+from app.core.config import _env_positive_int
+
+SPLITTER_VERSION = _env_positive_int("GENSHIN_RAG_SPLITTER_VERSION", default=2)
 
 HEADERS = [
     ("#", "h1"),
@@ -51,6 +53,12 @@ def _chunks(text: str, metadata: dict, source: str, doc_type: str) -> list[dict]
             **metadata,
         })
     return result
+
+
+def split_text(text: str, metadata: dict, doc_type: str = "text") -> list[dict]:
+    """通用纯文本切分：txt/md/Office/网页等非结构图类来源共用。"""
+    source = metadata.get("source", "unknown")
+    return _chunks(text, metadata, source, doc_type)
 
 
 def split_markdown(text: str, metadata: dict) -> list[dict]:

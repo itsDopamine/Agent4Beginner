@@ -1,6 +1,8 @@
 """考据领域（genshin）的专属配置。
+
 MILVUS_URI 是通用环境变量，但默认路径由各 RAG 域自己决定。
-RAG 数据放在 src/data/genshin_lore（纯 ASCII 路径，FAISS 要求）。
+素材、索引与清单路径均支持环境变量覆盖，默认仍落在 src/data/genshin_lore，
+与既有数据完全兼容，不因素材位置调整而改动代码。
 """
 
 from __future__ import annotations
@@ -21,15 +23,36 @@ from app.core.config import (  # 导入即加载 backend/.env
 GENSHIN_DIR = Path(__file__).resolve().parents[0]  # backend/src/app/domains/genshin
 PROJECT_ROOT = BACKEND_ROOT                        # backend/
 
-ASSETS_DIR = GENSHIN_DIR / "assets"
-DB_DIR = PROJECT_ROOT / "src" / "data" / "genshin_lore"
-CACHE_DIR = DB_DIR / "ingest_cache"
-TMP_DIR = DB_DIR / "tmp"
-INGEST_STATE_PATH = DB_DIR / "ingest_state.json"
 
-DB_DIR.mkdir(parents=True, exist_ok=True)
-CACHE_DIR.mkdir(parents=True, exist_ok=True)
-TMP_DIR.mkdir(parents=True, exist_ok=True)
+def _env_csv(name: str, default: str = "") -> list[str]:
+    return [item.strip() for item in os.getenv(name, default).split(",") if item.strip()]
+
+
+def _env_bool(name: str, default: bool) -> bool:
+    value = os.getenv(name)
+    if value is None:
+        return default
+    return value.strip().lower() in {"1", "true", "yes", "on"}
+
+
+def _env_path(name: str, default: Path) -> Path:
+    """路径配置：相对路径以 backend/ 为基准，绝对路径原样使用。"""
+    raw = (os.getenv(name) or "").strip()
+    if not raw:
+        return default
+    path = Path(raw).expanduser()
+    return path if path.is_absolute() else (BACKEND_ROOT / path)
+
+
+ASSETS_DIR = _env_path("GENSHIN_ASSETS_DIR", GENSHIN_DIR / "assets")
+DB_DIR = _env_path("GENSHIN_DB_DIR", PROJECT_ROOT / "src" / "data" / "genshin_lore")
+CACHE_DIR = _env_path("GENSHIN_RAG_CACHE_DIR", DB_DIR / "ingest_cache")
+TMP_DIR = _env_path("GENSHIN_RAG_TMP_DIR", DB_DIR / "tmp")
+INGEST_STATE_PATH = _env_path("GENSHIN_RAG_STATE", DB_DIR / "ingest_state.json")
+MANIFEST_PATH = _env_path("GENSHIN_RAG_MANIFEST", DB_DIR / "manifest.json")
+
+for _dir in (DB_DIR, CACHE_DIR, TMP_DIR, ASSETS_DIR, INGEST_STATE_PATH.parent, MANIFEST_PATH.parent):
+    _dir.mkdir(parents=True, exist_ok=True)
 
 # jieba 等库默认写系统临时目录，这里重定向到工程内，避免写 C 盘。
 os.environ["TMP"] = str(TMP_DIR)
@@ -41,13 +64,6 @@ MILVUS_URI = os.getenv("MILVUS_URI") or str(DB_DIR / "milvus.db")
 MILVUS_TOKEN = os.getenv("MILVUS_TOKEN") or ""
 if "://" not in MILVUS_URI:
     Path(MILVUS_URI).parent.mkdir(parents=True, exist_ok=True)
-
-
-def _env_bool(name: str, default: bool) -> bool:
-    value = os.getenv(name)
-    if value is None:
-        return default
-    return value.strip().lower() in {"1", "true", "yes", "on"}
 
 
 def _default_rerank_url() -> str:
@@ -82,8 +98,16 @@ PDF_PART_BYTES = _env_positive_int(
 )
 
 # collection：dense + BM25 sparse；schema 变化需新建 collection。
-SCHEMA_VERSION = 2
+# 版本外置，升级时改环境变量即可触发索引失效，无需改代码。
+SCHEMA_VERSION = _env_positive_int("GENSHIN_RAG_SCHEMA_VERSION", default=2)
 COLLECTION_NAME = os.getenv("GENSHIN_COLLECTION") or "genshin_lore"
+
+# 在线更新预留（默认关闭；当前仍以离线 CLI 入库为主）。
+# 开启后 /api/v1/rag/update 与 /api/v1/rag/reload 需登录且命中白名单。
+ONLINE_UPDATE_ENABLED = _env_bool("GENSHIN_RAG_ONLINE_UPDATE", False)
+ONLINE_UPDATE_USERS = set(_env_csv("GENSHIN_RAG_UPDATE_USERS"))
+# 外部适配器模块入口（逗号分隔的 Python 模块路径，模块暴露 ADAPTERS 或 register()）。
+ADAPTER_MODULES = _env_csv("GENSHIN_RAG_ADAPTER_MODULES")
 
 # 考据域离线图片解析模型。
 VISION_MODEL = os.getenv("GENSHIN_VISION_MODEL") or os.getenv("QWEN_OMNI_MODEL")
