@@ -10,10 +10,12 @@
 from __future__ import annotations
 
 import os
+import stat
 
 from fastapi import FastAPI
 from fastapi.responses import FileResponse, JSONResponse
 from fastapi.staticfiles import StaticFiles
+from starlette.exceptions import HTTPException as StarletteHTTPException
 
 from app.api.routes import identity as identity_api
 from app.api.routes import images as images_api
@@ -26,6 +28,45 @@ from app.core.identity import IdentityMiddleware, add_cors_middleware
 from app.core.logging import setup_logging
 from app.services import orchestrator
 from app.services.auth import AccountStore
+
+
+class SPAStaticFiles(StaticFiles):
+    """静态托管 + 单页应用回退。
+
+    Starlette 1.10 的 StaticFiles(html=True) 对未命中路径会先返回 404.html，
+    对目录路径会先 307 跳到带斜杠的 URL，两者都发生在抛异常之前，因此不能靠
+    捕获 404 异常来做回退。这里先自行查文件：真实文件/目录 index 正常托管，
+    其余非 API 路径直接回首页，未知 API 路径回 JSON 404。
+    """
+
+    def _lookup(self, path: str) -> tuple[str, os.stat_result | None]:
+        try:
+            return self.lookup_path(path)
+        except (OSError, ValueError):
+            return "", None
+
+    async def get_response(self, path: str, scope):  # type: ignore[override]
+        request_path = scope.get("path", "") or ""
+        # 未知 API 路径：绝不让 404.html 抢先返回 HTML。
+        if request_path.startswith("/api/"):
+            return JSONResponse({"error": "Not Found"}, status_code=404)
+        if scope.get("method") not in ("GET", "HEAD"):
+            raise StarletteHTTPException(status_code=405, headers={"Allow": "GET, HEAD"})
+
+        full_path, stat_result = self._lookup(path)
+        if stat_result and stat.S_ISREG(stat_result.st_mode):
+            return self.file_response(full_path, stat_result, scope)
+        if stat_result and stat.S_ISDIR(stat_result.st_mode):
+            index_path = os.path.join(path, "index.html")
+            idx_full, idx_stat = self._lookup(index_path)
+            if idx_stat and stat.S_ISREG(idx_stat.st_mode):
+                return self.file_response(idx_full, idx_stat, scope)
+
+        index_path = os.path.join(str(self.directory), "index.html")
+        if os.path.isfile(index_path):
+            return FileResponse(index_path)
+        return JSONResponse({"message": "服务已上线~", "status": "ok"})
+
 
 # 应用工厂在 import 时创建一次（单应用）。
 setup_logging()
@@ -50,6 +91,8 @@ app.include_router(
 app.include_router(build_chat_router(), prefix="/api/v1", tags=["对话"])
 
 # 3) 会话 CRUD（统一历史读取；checkpoint 存所有模式消息，按 agent 标签区分）
+#    回调签名统一为 (user_id, thread_id)：checkpoint 用用户维度复合键，
+#    会话 CRUD 只作用于当前用户自己的命名空间。
 _general_mode = orchestrator.get_mode_runtime("general")
 session_router = build_session_router(
     orchestrator.runtime().session_store,
@@ -66,23 +109,10 @@ app.include_router(models_api.router, prefix="/api/v1", tags=["模型列表"])
 app.include_router(images_api.router, prefix="/api/v1", tags=["图片上传"])
 app.include_router(rag_api.router, prefix="/api/v1", tags=["知识库"])
 
-# 6) 前端静态托管（必须在 API 路由之后）
+# 6) 前端静态托管（必须在 API 路由之后；挂到 / 会兜住其余路径）
 STATIC_DIR = resolve_static_dir()
 if os.path.exists(STATIC_DIR):
-    app.mount("/", StaticFiles(directory=STATIC_DIR, html=True), name="static")
-
-
-@app.get("/{path:path}", include_in_schema=False)
-async def serve_frontend(path: str):
-    if path.startswith("api/"):
-        return JSONResponse({"error": "Not Found"}, status_code=404)
-    file_path = os.path.join(STATIC_DIR, path)
-    if os.path.isfile(file_path):
-        return FileResponse(file_path)
-    index_path = os.path.join(STATIC_DIR, "index.html")
-    if os.path.exists(index_path):
-        return FileResponse(index_path)
-    return {"message": "服务已上线~", "status": "ok"}
+    app.mount("/", SPAStaticFiles(directory=STATIC_DIR, html=True), name="static")
 
 
 if __name__ == "__main__":
