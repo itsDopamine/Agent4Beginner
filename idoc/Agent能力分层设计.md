@@ -45,6 +45,7 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 | 异常判定 | `app/core/errors.py` | 共享底座 | `httpx.ReadTimeout` / `openai.APITimeoutError` 都不是内置 `TimeoutError` 的子类，只写 `except TimeoutError` 是抓不到任何真实超时的。`is_timeout()` / `is_rate_limited()` 统一判定，避免"捕获了却永不触发"的死分支。 |
 | 请求边界 | `app/core/schemas.py` + `app/services/orchestrator.py` | 共享底座 | `ChatRequest` 的 `thread_id`（非空/长度/字符集）、`message`（长度上限）、`model`（字符集/长度/白名单）在入口收口；`resolve_request_model()` 拒绝未授权或不支持工具调用的模型。 |
 | 统一编排 | `app/services/orchestrator.py` | 共享底座 | 按 `(model,mode)` 缓存 agent（LRU 淘汰）、按 `stream_kind` 分发流式；模板方法 `stream()`。仅提供编排服务，不构造 HTTP 路由。 |
+| RAG 基础能力 | `app/rag/` | 抽象+默认 | 通用离线入库与在线检索基建：`RagProfile` 多实例注册表、`SourceAdapter` 与 manifest、全量/增量策略、Milvus 热切换、检索器与 `build_retrieve_tool()` 工具工厂。领域层只提供 profile 配置、素材资产和领域工具绑定；工具实例由模式显式装配，不进 `BUILTIN_TOOLS`。详见第 8 节。 |
 | 统一入口 | `app/main.py` | 应用 | 身份/CORS/账号/静态 + 统一路由挂载（`app/api/routes/`）。 |
 | 模式基类 | `app/agent/base.py` | 抽象 | `ModeConfig` dataclass + `BaseMode` 模板方法（`build_messages`/`invoke`/`translate_chunk`/`settle_pending` 钩子）；`get_messages` 统一还原思考/工具步骤/来源/token 用量。工具摘要通用归一：读 artifact 的 `status/summary/total/shown`，缺字段时用正文兜底，不含任何工具名分支。agent 按模型名缓存，**LRU 淘汰**（`AGENT_CACHE_MAX_MODELS`，默认 8）。 |
 | 历史消息还原 | `app/agent/base.py` | 通用能力 | 所有模式共用一个 checkpointer，`/api/v1/chat/messages` 固定走基类读取器；按消息 `additional_kwargs.agent` 标记模式，不按线程选模式。读取用用户维度复合键，只能取到本用户自己的会话。 |
@@ -104,6 +105,7 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 - 2026-12-21：通用 RAG 参数原地改名——embedding、混合检索、重排、检索缓存、PDF 分卷上限在 `app/domains/genshin/config.py` 中改用 `RAG_*`；当前只有一个 RAG 域，未另建基建 config。`GENSHIN_*` 只保留考据域 collection、视觉模型与模型调用参数。向量库地址仍是通用环境变量 `MILVUS_URI`，默认路径由各 RAG 域配置决定，避免迁移现有数据。影响模式：考据 RAG 域。
 - 2026-12-21：MinerU 解析配置按真实引用收敛——API 参数（token、解析档位、OCR 模式）用 `MINERU_*`，留在唯一消费点 `app/domains/genshin/rag/loaders.py`；PDF 分卷上限是入库本地预处理参数，用 `RAG_*`，与考据域配置同放在 `app/domains/genshin/config.py`。影响模式：考据 RAG 离线入库。
 - 2026-12-22：后端全面审查与修复（19 项，P0×3/P1×5/P2×5/P3×6）——详见 `idoc/后端代码审查报告与修复记录.md`。架构层面的三处结构性变更：①**用户维度下沉到存储层**：新增 `app/core/thread_key.py`，checkpoint / writes 的键从裸 `thread_id` 改为「用户 + 会话」复合键；业务表主键补用户维度（`chat_sessions`→`(thread_id,user_id)`、`thread_summaries`→`(user_id,thread_id,agent)`）；`backfill` 改为只检索当前用户前缀；游客登录/旧数据继承时同步改写 checkpoint 键，历史数据用一次性脚本 `scripts/migrate_user_scope.py` 改写。②**底座新增三块共用能力**：`app/core/ratelimit.py`（登录/注册/对话流/图片上传共用的滑动窗口限流）、`app/core/errors.py`（`httpx`/`openai` 超时的统一判定）、`app/core/schemas.py` 的请求边界收口。③**HTTP 层不再阻塞事件循环**：会话 CRUD 与 `prepare_request` 的同步 sqlite 调用统一 `asyncio.to_thread`。另外：`prepare_request` 补 `await`（此前用户消息从不落库）、CORS 通配符禁凭证、模型名白名单 + agent 缓存 LRU、`GenshinMode` 复用基类 `settle_pending` 收尾兜底、考据配置改用安全解析器、`content_to_text` 合并为单一实现、httpx 连接复用、引入 ruff + mypy + GitHub Actions、依赖加版本约束并拆分 dev 分组。测试从 116 增至 147。影响模式：全部。
+- 2026-12-22：RAG 引擎升格为基础能力——把第 7 节落地的「声明→适配→策略→存储」通用引擎从 `app/domains/genshin/rag/` 迁至 `app/rag/`，引入 `rag_id -> RagProfile` 多实例注册表；旧 `GENSHIN_*` 环境变量映射为 `genshin` profile，数据路径与 collection 不变。新增 `build_retrieve_tool()` 工具工厂，`retrieve_lore` 改为领域绑定实例且工具名不变；HTTP 与前端维护入口按 `rag_id` 参数化并保留旧路径别名。影响模式：全部（后续新增 RAG Agent 只需 profile + 工具绑定）。
 
 ## 5. 已知限制
 
@@ -125,7 +127,9 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 
 ## 7. RAG 解耦与扩展架构（2026-12-22）
 
-为避免离线素材变更牵动代码、并为未来在线更新与多格式接入留出口，考据 RAG 域按「声明 → 适配 → 策略 → 存储」四层拆开，目录仍在 `app/domains/genshin/rag/`：
+> 本节记录 Phase 5 首次解耦；目录随后升格为 `app/rag/` 基础能力，见第 8 节。
+
+为避免离线素材变更牵动代码、并为未来在线更新与多格式接入留出口，考据 RAG 域按「声明 → 适配 → 策略 → 存储」四层拆开：
 
 | 层 | 文件 | 职责 |
 | --- | --- | --- |
@@ -141,3 +145,20 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 影响模式：考据 RAG 域（离线入库与在线检索），不改 Agent 能力层契约与流式协议。
 
 补充（热切换）：`vectorstore` 保留按 `(MILVUS_URI, MILVUS_TOKEN)` 签名的连接缓存与 `reload_client()`，并提供运行时 `active_collection` 切换；全量更新支持写入新 collection 后再切换指针（蓝绿切换），避免原地替换 `milvus.db` 造成在线服务读旧库。`ingest_state.json` 中 schema/embedding/切分版本不符时明确提示使用 `--mode full` 重建。
+
+## 8. RAG 基础能力与多实例注册（2026-12-22）
+
+第 7 节把 RAG 引擎与考据素材解耦，但代码仍挂在 `app/domains/genshin/rag/`。为支持未来新 Agent 接入自己的知识库，引擎升格为 `app/rag/` 基础能力；领域层只保留「实例声明 + 资产 + 工具绑定」。
+
+| 层 | 落点 | 职责 |
+| --- | --- | --- |
+| 配置与注册 | `app/rag/config.py` | `RagProfile` 与 `rag_id -> RagProfile` 注册表。`RAG_PROFILES` 声明实例；通用参数走 `RAG_*`，实例专属参数走 `RAG_<ID>_*`；`genshin` 兼容旧 `GENSHIN_*`，数据路径、collection、schema 版本与 `ingest_state.json` 保持不变 |
+| 契约与适配 | `app/rag/contracts.py`、`sources/` | 所有 profile 共用的 `SourceAdapter` 协议与内置格式适配器，新增格式只注册适配器，不改入库主流程 |
+| 离线入库 | `app/rag/manifest.py`、`updater.py`、`ingest.py`、`splitters.py`、`loaders.py` | profile 级 `manifest_path` / `assets_dir` / `state_path` / `cache_dir` / `tmp_dir`；全量与增量策略独立，CLI 用 `--rag-id` 选择实例 |
+| 在线检索 | `app/rag/vectorstore.py`、`embeddings.py`、`rerank.py`、`retriever.py` | 连接按 profile 的 `MILVUS_URI` / `MILVUS_TOKEN` 缓存；`active_collection.json` 按 profile 的 `db_dir` 隔离；检索缓存 key 含 `rag_id`、活跃 collection 与状态签名；embedding 按模型名缓存 |
+| 工具工厂 | `app/rag/tool_factory.py` | `build_retrieve_tool(rag_id, name, description)` 生成绑定 profile 的检索工具；工具实例由 ModeConfig 显式装配，**不进 `BUILTIN_TOOLS`** |
+| 领域实例 | `app/domains/genshin/rag/tool.py`、`domains/<x>/` | `retrieve_lore` 是 `rag_id="genshin"` 的工具绑定，工具名与 artifact 结构不变；新领域只放素材、manifest 和自己的工具绑定 |
+
+HTTP 层：`GET/POST /api/v1/rag/{rag_id}/status|update|reload` 按 profile 执行，旧 `/api/v1/rag/status|update|reload` 保留为 `genshin` 别名；在线更新开关与白名单按 profile 独立。前端维护组件接收 `ragId`，默认 `genshin`。
+
+新增一个带 RAG 的 Agent 只需：①在 `RAG_PROFILES` 增加 `rag_id` 并配置资产/DB/collection；②如需新格式，注册一个 `SourceAdapter`；③用工具工厂生成领域工具并写入 `ModeConfig.tools`；④前端维护入口传 `ragId`。无需复制入库引擎或改 vectorstore/检索缓存。

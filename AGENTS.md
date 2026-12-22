@@ -21,7 +21,8 @@ backend/
 │   ├── services/        # 业务服务：auth（账号）/ models（模型列表）/ orchestrator（模式编排）
 │   ├── agent/           # Agent 能力层（与 HTTP 解耦）：contracts/state/base/registry + modes/
 │   │                    #   tools/ middleware/ models/ prompts/ citations.py（契约→注册表→实现三层）
-│   ├── domains/         # 领域资产（非入口、非编排）：chef/（图片）、genshin/{config,rag}
+│   ├── rag/             # RAG 基础能力：config（RagProfile 注册表）/ contracts / sources / manifest / updater / vectorstore / retriever / tool_factory
+│   ├── domains/         # 领域资产（非入口、非编排）：chef/（图片）、genshin/{config,rag/tool}（只留实例声明、素材与领域工具）
 │   └── infrastructure/  # 外部 SDK 适配：bailian（额度查询与模型选择）
 ├── src/data/            # 运行时数据（不提交）：sessions.db、accounts.db、genshin_lore/ RAG 库、legacy/ 迁移源归档
 ├── tutorials/           # 课程 notebook，不要批量执行或格式化
@@ -47,7 +48,7 @@ frontend/
 │   ├── IconButton/ ModelSelector/ ProcessPanel/ SourceItem/ RecipeCard/
 ├── src/styles/          # 全局共享样式：tokens.css / base.css（仅放设计变量与基础 reset）
 ├── src/config/          # api.ts（API_BASE）+ agents.ts（模式 registry）+ routes.ts（账户路由）
-├── src/services/        # 全局请求层：http/auth/identity/models/images
+├── src/services/        # 全局请求层：http/auth/identity/models/images/rag
 ├── src/hooks/           # 通用 hook：useAutoScroll（泛型虚拟滚动，无业务依赖）
 ├── src/utils/           # 全局纯工具：sse/cleanSnippet/classes/format/uuid/storage
 └── src/types/           # auth/chat + 通用类型 model/process/recipe
@@ -84,7 +85,7 @@ CI：`.github/workflows/ci.yml` 在 `master` / `dev-back` / `dev-front` 的推�
 5. **流式协议**：三种模式统一走结构化 SSE（`POST /api/v1/chat/stream/events`，输出 `event: <name>\ndata: <json>` 帧：思考/工具/来源/token）；`POST /api/v1/chat/stream` 保留为兼容别名，仅 `stream_kind=text` 时输出裸文本分片（当前内置模式均为 `events`）。协议实现在 `app/agent/base.py` 的 `translate_chunk`，改协议时两端要同步改。
 6. **静态导出约束**：`next.config.ts` 是 `output: "export"`，不能用 server actions、依赖服务端的 route handler、`rewrites`、`next/image` 优化；`npm start` 会直接报错。新增交互只能是客户端组件（`"use client"`）+ 请求 8001。
 7. **跨域**：后端 CORS 默认只放行本地开发来源（`http://localhost:3000` 等，可用 `CORS_ORIGINS` 覆盖）。**通配符 `*` 与凭证不能并用**：`get_cors_origins()` 含 `*` 时 `add_cors_middleware()` 会强制关闭 `allow_credentials`，避免任意站点带着用户 Cookie 调接口。开发时前端从 3000 直连 8001，不需要代理配置。
-8. **领域资产**：`app/domains/chef`（图片上传）、`app/domains/genshin`（RAG 检索与考据配置）只放领域能力，不放应用入口与编排；对应 HTTP 路由收敛在 `app/api/routes/{images,rag}.py`。RAG 数据默认为 `backend/src/data/genshin_lore`（Milvus Lite 本地库，路径与素材清单均可由 `GENSHIN_*` 环境变量覆盖；按游戏命名便于以后扩展其他游戏）。
+8. **领域资产与 RAG 基础能力**：`app/rag/` 是通用 RAG 引擎（`RagProfile` 注册表 + 声明/适配/策略/存储/工具工厂），所有知识库实例共用；`app/domains/chef`（图片上传）、`app/domains/genshin`（考据 profile、素材与 `retrieve_lore` 绑定）只放领域能力，不放引擎、应用入口与编排；对应 HTTP 路由收敛在 `app/api/routes/{images,rag}.py`。`genshin` 数据默认仍在 `backend/src/data/genshin_lore`（Milvus Lite 本地库，沿用 `GENSHIN_*` 环境变量）。新增带 RAG 的 Agent 只需加 profile + 必要时加适配器 + 工具绑定，不复制引擎代码。
 9. **按域就近 + 按真实职责归类**：业务组件就近放在使用它的路由段下——chat 的组件/状态机/专属 service 与 utils 在 `src/app/chat/`，settings 页组件在 `src/app/settings/components/`；不用 route group、不用 `_` 私有目录。真正跨路由复用的通用组件放 `src/components/`（有 `tsx+css` 才建文件夹 + `index.ts`，单独 `tsx` 平铺），通用 hook 放 `src/hooks/`，通用请求/工具放 `src/services/`、`src/utils/`。判定归属靠 import 与职责、不靠名字。状态按域拆成 `AuthProvider`（账号身份、登录弹窗、改名改密码，`src/app/components/AuthProvider.tsx`）与 `ChatProvider`（会话/消息/侧栏开关，`src/app/chat/ChatProvider.tsx`），挂在 `src/app/layout.tsx` 跨路由常驻且彼此独立；页面只从 `useAuth()` / `useChatApp()` 读状态，不各自持有 `useChat`。账号切换时 `identityGeneration` 递增，聊天域据此重置会话。账户入口用 `frontend/src/config/routes.ts` 的 `SETTINGS_HREF`（侧栏头像点击进入个人中心）。设置页改名/改密码走 `PATCH /auth/me` 与 `POST /auth/password`；静态导出下每个 page 可单独声明 `metadata`。
 
 ## 分支策略
@@ -154,7 +155,7 @@ CI：`.github/workflows/ci.yml` 在 `master` / `dev-back` / `dev-front` 的推�
 - 已有账号体系（注册/登录/改名/改密码）与**多用户隔离**：会话按 `user_id` 隔离，checkpoint 用用户维度复合键，越权在存储层不可能。但所有会话仍共用同一个 SQLite 文件，没有跨库/跨机的物理隔离。
 - 限流（登录/注册/对话流/图片上传）**只在进程内生效**：多 worker / 多实例部署时阈值会被放大，公网部署应在网关层再加一层。
 - 图片上传需要身份（游客身份也可），限流按 **IP + 用户**双维度；OSS 对象为 `public-read`（模型与浏览器都要匿名读取），当前依赖「URL 不可猜测（uuid4）+ 5MB 体积上限 + 文件头校验 + 限流」兜底；要做私有读需改预签名 URL 方案。
-- 测试套件：`backend/tests/` 共 168 个 unittest 用例（未接入 pytest，已接入 GitHub Actions）。`api/routes/chat.py`、`services/orchestrator.py` 与解耦后的 RAG manifest/适配器/全量增量策略/在线维护接口均已有行为测试；真实 MinerU/OCR 与 Milvus 读写仍属离线链路，靠人工验证。
+- 测试套件：`backend/tests/` 共 181 个 unittest 用例（未接入 pytest，已接入 GitHub Actions）。`api/routes/chat.py`、`services/orchestrator.py` 与解耦后的 RAG manifest/适配器/全量增量策略/在线维护接口均已有行为测试；真实 MinerU/OCR 与 Milvus 读写仍属离线链路，靠人工验证。
 - `/api/v1/models` 依赖百炼外网额度接口，断网或额度接口异常时模型选择器会为空。
 
 ## 常见坑

@@ -34,13 +34,14 @@
 │   │   │   │                        #   + thread_key（用户维度复合键）/ ratelimit（限流）/ errors（超时判定）
 │   │   │   ├── services/           # 业务服务：auth/models/orchestrator
 │   │   │   ├── agent/              # Agent 能力层：契约/注册表/实现三层 + modes/
-│   │   │   ├── domains/            # 领域资产：chef（图片上传）、genshin（RAG 检索）
+│   │   │   ├── rag/                # RAG 基础能力：profile 注册/素材适配器/全量增量策略/向量库/工具工厂
+│   │   │   ├── domains/            # 领域资产：chef（图片上传）、genshin（考据声明与 retrieve_lore 绑定）
 │   │   │   └── infrastructure/     # 外部 SDK：bailian（额度查询与模型选择）
 │   │   └── data/                   # 运行时数据（不提交）：sessions.db / accounts.db / genshin_lore/ / legacy/
 │   ├── tutorials/                  # 课程 notebook（00-init ~ 10-mcp）
 │   ├── assets/                     # 静态素材
 │   ├── scripts/                    # migrate_unify.py / migrate_user_scope.py 等一次性脚本
-│   ├── tests/                      # 标准库 unittest 测试（168 个用例）
+│   ├── tests/                      # 标准库 unittest 测试（181 个用例）
 │   ├── pyproject.toml  uv.lock     # 依赖（含 ruff / mypy 配置与 dev 分组）
 │   └── .env                        # 密钥与模型名（不提交）
 ├── frontend/                       # Next.js 前端（静态导出）
@@ -196,7 +197,7 @@ cd ../backend && uv run python -m uvicorn app.main:app --port 8001
 | PATCH | `/api/v1/auth/me` | 修改用户名（需登录；请求体 `username`，返回新账号信息） |
 | POST | `/api/v1/auth/password` | 修改密码（需登录；请求体 `current_password` / `new_password`，当前登录态保持有效） |
 | POST | `/api/v1/images` | 上传图片（请求体为图片字节，后端中转 OSS） |
-| GET | `/api/v1/rag/status` | 知识库状态：collection、schema 版本、embedding 模型、混合检索/重排开关与各素材入库明细 |
+| GET | `/api/v1/rag/status` | 默认 `genshin` 知识库状态（`/api/v1/rag/{rag_id}/status` 可查任意实例）：collection、schema 版本、embedding 模型、混合检索/重排开关与各素材入库明细 |
 
 `POST /api/v1/images` 只接受 jpg / png / gif / webp，单张不超过 5MB；上传需要身份（游客身份也可），按 **IP + 用户**双维度限流（默认每 IP 20 次/分钟、每用户 30 次/分钟），返回的对象为公共读，模型和浏览器直接按 `url` 取图。
 
@@ -204,7 +205,7 @@ cd ../backend && uv run python -m uvicorn app.main:app --port 8001
 
 ### 提瓦特考据模式
 
-- 领域资产在 `backend/src/app/domains/genshin/`（HTTP 路由收敛在 `backend/src/app/api/routes/rag.py`），RAG 数据默认为 `backend/src/data/genshin_lore/`（Milvus Lite 本地库；素材目录、索引与清单路径可由 `GENSHIN_ASSETS_DIR` / `GENSHIN_DB_DIR` / `GENSHIN_RAG_MANIFEST` 覆盖），与统一会话库同进程不同文件。
+- RAG 引擎是基础能力（`backend/src/app/rag/`），考据域只保留 profile 兼容与 `retrieve_lore` 工具绑定（`backend/src/app/domains/genshin/`），HTTP 路由收敛在 `backend/src/app/api/routes/rag.py`。RAG 数据默认为 `backend/src/data/genshin_lore/`（Milvus Lite 本地库；素材目录、索引与清单路径可由 `GENSHIN_ASSETS_DIR` / `GENSHIN_DB_DIR` / `GENSHIN_RAG_MANIFEST` 覆盖），与统一会话库同进程不同文件。
 - 知识库：原始素材经 MinerU 离线解析 → 结构感知切分 → `text-embedding-v4` 向量化与 BM25 稀疏向量写入 Milvus Lite（`backend/src/data/genshin_lore/milvus.db`，collection `genshin_lore`）。在线问答先调用 `retrieve_lore` 做 dense + BM25 混合检索与 RRF 融合，再经 `qwen3-rerank` 重排（失败自动降级为 RRF）；资料库未覆盖时可调用 `web_search` 补充并区分来源。
 - 对话上下文支持裁剪中间件（历史轮数、工具结果长度等上限），只压缩发给模型的请求，checkpoint 仍保留完整历史供前端回放。
 
@@ -212,15 +213,17 @@ cd ../backend && uv run python -m uvicorn app.main:app --port 8001
 
 ```bash
 cd backend
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --dry-run                    # 只打印计划，不调用外部服务
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --mode incremental           # 增量：按指纹处理新增/变更/删除
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --mode full                   # 全量：原地重建当前 collection
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --mode full --collection genshin_lore_v2 # 蓝绿：写新库后切换活跃指针
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --assets-dir F:/lore/assets  # 素材目录可配置
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.evaluate                            # 检索评估
+PYTHONPATH=src uv run python -m app.rag.ingest --rag-id genshin --dry-run                   # 只打印计划，不调用外部服务
+PYTHONPATH=src uv run python -m app.rag.ingest --mode incremental                          # 增量：按指纹处理新增/变更/删除
+PYTHONPATH=src uv run python -m app.rag.ingest --mode full                                 # 全量：原地重建当前 collection
+PYTHONPATH=src uv run python -m app.rag.ingest --mode full --collection genshin_lore_v2    # 蓝绿：写新库后切换活跃指针
+PYTHONPATH=src uv run python -m app.rag.ingest --assets-dir F:/lore/assets                 # 素材目录可配置
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.evaluate                           # 考据检索评估
 ```
 
-素材来源由 `backend/src/data/genshin_lore/manifest.json` 声明（无清单时自动扫描素材目录），支持 pdf / 图片 / txt / md / docx / pptx / xlsx / 网页 URL；新增格式只需注册 `SourceAdapter`，不改入库主流程。旧参数 `--parts` / `--images` / `--force` / `--rebuild` 仍兼容，`--rebuild` 等价于 `--mode full`。在线维护接口 `POST /api/v1/rag/update` 与 `POST /api/v1/rag/reload` 默认关闭；开启需 `GENSHIN_RAG_ONLINE_UPDATE=1` 且账号命中 `GENSHIN_RAG_UPDATE_USERS`，前端设置页入口另需 `NEXT_PUBLIC_RAG_ONLINE_UPDATE=true`。
+一个知识库实例 = 一份 `RagProfile`（`RAG_PROFILES` 声明实例，`RAG_<ID>_*` 覆盖路径与维护权限，`GENSHIN_*` 映射为 `genshin` 实例保持零迁移）。素材来源由 `manifest.json` 声明（无清单时自动扫描素材目录），支持 pdf / 图片 / txt / md / docx / pptx / xlsx / 网页 URL；新增格式只需注册 `SourceAdapter`，新增 Agent 接入 RAG 只需增加 profile 并用 `build_retrieve_tool(rag_id, name, description)` 绑定工具，不改入库主流程。旧参数 `--parts` / `--images` / `--force` / `--rebuild` 仍兼容，`--rebuild` 等价于 `--mode full`。
+
+在线维护接口默认关闭：旧路径 `POST /api/v1/rag/update|reload` 等价于 `genshin`，新路径按实例参数化为 `/api/v1/rag/{rag_id}/status|update|reload`。开启需 `GENSHIN_RAG_ONLINE_UPDATE=1`（或其它实例的 `RAG_<ID>_ONLINE_UPDATE=1`）且账号命中对应白名单，前端设置页入口另需 `NEXT_PUBLIC_RAG_ONLINE_UPDATE=true`；多实例可通过 `NEXT_PUBLIC_RAG_PROFILES=genshin,recipe` 在维护卡片中切换。
 
 前端在 `frontend/src/config/agents.ts` 中配置各模式文案；会话会展示考据过程面板（思考、工具调用与来源）和回答的 token 用量。输入区提供「深度思考」开关（默认开启，选择持久化到本地），关闭后模型直接作答、不再先推理；这是请求级参数，与"是否展示思考过程"是两件事。供应商参数映射集中在后端 `backend/src/app/agent/models/params.py` 的 `map_request_params()`，更换模型网关只需改这一处。知识库缺素材时仍可启动服务，但检索会为空，先看 `/api/v1/rag/status` 与入库日志。设计说明见 `idoc/原神世界观Agent-架构设计.md`（历史方案，个别旧接口已演进，以本文接口表与代码路由为准）。
 
