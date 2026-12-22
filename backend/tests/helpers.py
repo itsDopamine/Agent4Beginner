@@ -6,13 +6,13 @@ import asyncio
 import shutil
 import sqlite3
 import tempfile
+from collections.abc import AsyncIterator
 from pathlib import Path
-from typing import Any, Callable, AsyncIterator
+from typing import Any
 
 from langchain_core.language_models.chat_models import BaseChatModel
 from langchain_core.messages import AIMessage, AIMessageChunk, BaseMessage, ToolMessage
 from langchain_core.outputs import ChatGeneration, ChatGenerationChunk, ChatResult
-from pydantic import PrivateAttr
 
 
 class TempDirMixin:

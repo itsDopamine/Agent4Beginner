@@ -3,19 +3,33 @@
 消息正文仍由 LangGraph checkpoint 保存；这里维护侧栏会话摘要、可检索的消息
 索引（session_messages）、会话级上下文摘要（thread_summaries）与全局元数据。
 每个操作使用短连接，兼容并发写入。
+
+用户维度是**存储层**的第一约束：
+
+- 业务表的主键都带 user_id（chat_sessions: thread_id+user_id，
+  thread_summaries: user_id+thread_id+agent），thread_id 由客户端生成、
+  可被伪造，不能单独当唯一键；
+- checkpoint / writes 由 LangGraph 管理、只有 thread_id 一个键，所以用
+  「用户 + 会话」复合键（见 app.core.thread_key），
+  越权在存储层就不可能发生。
 """
 
 from __future__ import annotations
 
 import sqlite3
 import time
+from collections.abc import Callable, Iterable
 from contextlib import contextmanager
-from datetime import datetime, timezone
+from datetime import UTC, datetime
 from pathlib import Path
-from typing import Any, Callable, Iterable
+from typing import Any
 
 from langchain.agents.middleware import AgentMiddleware
 from langchain_core.messages import AIMessage
+
+# 正文提取统一走 app.core.text，避免同一段逻辑两处维护。
+from app.core.text import content_to_text
+from app.core.thread_key import scope_prefix, scoped_thread_id, unscoped_thread_id
 
 TITLE_MAX_LENGTH = 22
 PREVIEW_MAX_LENGTH = 42
@@ -26,10 +40,6 @@ LEGACY_USER_ID = "legacy"
 # 首个注册账号继承旧数据的一次性标记；不复用旧版匿名继承的 legacy_claimed_at，
 # 这样旧库里已被匿名 Cookie 领走的数据也能在首次注册时收归账号。
 LEGACY_CLAIMED_KEY = "account_legacy_claimed_at"
-
-
-class SessionOwnershipError(PermissionError):
-    """会话已存在但属于其他用户。"""
 
 
 def normalize_text(text: str) -> str:
@@ -54,27 +64,10 @@ def make_preview(text: str) -> str:
     return normalized
 
 
-def content_to_text(content: Any) -> str:
-    """从字符串或多模态内容块中提取正文。"""
-    if isinstance(content, str):
-        return content
-    if isinstance(content, list):
-        parts: list[str] = []
-        for block in content:
-            if isinstance(block, str):
-                parts.append(block)
-            elif isinstance(block, dict) and block.get("type") in ("text", "text_delta"):
-                text = block.get("text")
-                if isinstance(text, str):
-                    parts.append(text)
-        return " ".join(parts)
-    return ""
-
-
 def parse_timestamp(value: Any) -> int:
     """把 checkpoint 的 ISO 时间或数字时间统一成毫秒时间戳。"""
     if isinstance(value, datetime):
-        dt = value if value.tzinfo else value.replace(tzinfo=timezone.utc)
+        dt = value if value.tzinfo else value.replace(tzinfo=UTC)
         return int(dt.timestamp() * 1000)
     if isinstance(value, (int, float)):
         return int(value * 1000) if value < 1_000_000_000_000 else int(value)
@@ -86,7 +79,7 @@ def parse_timestamp(value: Any) -> int:
         try:
             dt = datetime.fromisoformat(raw)
             if dt.tzinfo is None:
-                dt = dt.replace(tzinfo=timezone.utc)
+                dt = dt.replace(tzinfo=UTC)
             return int(dt.timestamp() * 1000)
         except ValueError:
             pass
@@ -178,6 +171,83 @@ def _table_exists(con: sqlite3.Connection, name: str) -> bool:
     )
 
 
+# checkpoint / writes 的列清单（改写 thread_id 主键时按原样搬移其余列）。
+_CHECKPOINT_COLUMNS = (
+    "thread_id, checkpoint_ns, checkpoint_id, parent_checkpoint_id, type, "
+    "checkpoint, metadata"
+)
+_WRITE_COLUMNS = (
+    "thread_id, checkpoint_ns, checkpoint_id, task_id, task_path, idx, channel, "
+    "type, value"
+)
+
+
+def rebind_checkpoint_threads(
+    con: sqlite3.Connection, mapping: dict[str, str]
+) -> int:
+    """把 checkpoints / writes 的 thread_id 按映射改写。
+
+    thread_id 是这两张表主键的一部分，改键等于换行：先按新键插入，再删旧键。
+    mapping 为「旧 thread_id -> 新 thread_id」，返回受影响的行数。
+
+    目标键已存在时用 INSERT OR IGNORE 保留现有数据（新模型优先），绝不覆盖；
+    调用方负责只传入真正需要迁移的键，避免把冲突会话的历史写进别人名下。
+    """
+    changed = 0
+    for old, new in mapping.items():
+        if not old or not new or old == new:
+            continue
+        for table, columns, rest in (
+            ("checkpoints", _CHECKPOINT_COLUMNS, "parent_checkpoint_id, type, checkpoint, metadata"),
+            ("writes", _WRITE_COLUMNS, "task_id, task_path, idx, channel, type, value"),
+        ):
+            if not _table_exists(con, table):
+                continue
+            con.execute(
+                f"INSERT OR IGNORE INTO {table} ({columns}) "
+                f"SELECT ?, checkpoint_ns, checkpoint_id, {rest} "
+                f"FROM {table} WHERE thread_id = ?",
+                (new, old),
+            )
+            con.execute(f"DELETE FROM {table} WHERE thread_id = ?", (old,))
+            changed += 1
+    return changed
+
+
+def _checkpoint_thread_ids(con: sqlite3.Connection) -> list[str]:
+    """列出 checkpoint 里出现过的全部 thread_id（去重）。"""
+    if not _table_exists(con, "checkpoints"):
+        return []
+    return [
+        row["thread_id"]
+        for row in con.execute("SELECT DISTINCT thread_id FROM checkpoints")
+    ]
+
+
+def _scoped_rebind_map(
+    con: sqlite3.Connection,
+    source_user_id: str,
+    target_user_id: str,
+    thread_ids: Iterable[str] | None = None,
+) -> dict[str, str]:
+    """游客/旧用户迁移到账号时，checkpoint 复合键也要跟着改写。
+
+    thread_ids 给出本次真正迁移的会话；冲突留在原用户名下的会话不能改写，
+    否则会把游客/旧用户的历史覆盖到账号已有的同名 thread 上。
+    """
+    prefix = scope_prefix(source_user_id)
+    wanted = set(thread_ids) if thread_ids is not None else None
+    mapping: dict[str, str] = {}
+    for thread_id in _checkpoint_thread_ids(con):
+        if not thread_id.startswith(prefix):
+            continue
+        raw = unscoped_thread_id(thread_id)
+        if wanted is not None and raw not in wanted:
+            continue
+        mapping[thread_id] = scoped_thread_id(target_user_id, raw)
+    return mapping
+
+
 def _claim_legacy_conn(
     con: sqlite3.Connection,
     user_id: str,
@@ -185,47 +255,103 @@ def _claim_legacy_conn(
     *,
     include_anonymous: bool = False,
 ) -> int:
-    """在已存在的事务连接里把旧数据一次性转给 user_id。"""
+    """在已存在的事务连接里把旧数据一次性转给 user_id。
+
+    业务表主键含 user_id，改归属等于换行：先按新归属插入，再删旧归属。
+    checkpoint / writes 用复合键，同样要改写 thread_id。
+
+    同名 thread_id 在目标用户名下已存在时属于冲突：业务表 INSERT OR IGNORE 会
+    保留目标行，因此这里必须同步跳过该会话的索引、摘要与 checkpoint 改写，
+    否则旧数据会覆盖目标用户已有的正文。
+    """
     claimed = con.execute(
         "SELECT value FROM app_meta WHERE key = ?", (LEGACY_CLAIMED_KEY,)
     ).fetchone()
     if claimed is not None:
         return 0
     if include_anonymous:
-        cur = con.execute(
-            "UPDATE chat_sessions SET user_id = ? WHERE user_id != ?",
-            (user_id, user_id),
-        )
-        if _table_exists(con, "session_messages"):
-            con.execute(
-                "UPDATE session_messages SET user_id = ? WHERE user_id != ?",
-                (user_id, user_id),
+        source_users = [
+            row["user_id"]
+            for row in con.execute(
+                "SELECT DISTINCT user_id FROM chat_sessions WHERE user_id != ?",
+                (user_id,),
             )
-        if _table_exists(con, "thread_summaries"):
-            con.execute(
-                "UPDATE thread_summaries SET user_id = ? WHERE user_id != ?",
-                (user_id, user_id),
-            )
+        ]
     else:
-        cur = con.execute(
-            "UPDATE chat_sessions SET user_id = ? WHERE user_id = ?",
-            (user_id, LEGACY_USER_ID),
+        source_users = [LEGACY_USER_ID]
+
+    claimed_count = 0
+    for source in source_users:
+        if source == user_id:
+            continue
+        target_ids = {
+            row["thread_id"]
+            for row in con.execute(
+                "SELECT thread_id FROM chat_sessions WHERE user_id = ?", (user_id,)
+            )
+        }
+        source_ids = [
+            row["thread_id"]
+            for row in con.execute(
+                "SELECT thread_id FROM chat_sessions WHERE user_id = ?", (source,)
+            )
+            if row["thread_id"] not in target_ids
+        ]
+        if not source_ids:
+            continue
+        placeholders = ",".join("?" for _ in source_ids)
+        rows_params: list[Any] = [user_id, source, *source_ids]
+        del_params: list[Any] = [source, *source_ids]
+        con.execute(
+            "INSERT OR IGNORE INTO chat_sessions "
+            "(thread_id, user_id, title, preview, created_at, updated_at) "
+            "SELECT thread_id, ?, title, preview, created_at, updated_at "
+            "FROM chat_sessions WHERE user_id = ? "
+            f"AND thread_id IN ({placeholders})",
+            rows_params,
+        )
+        con.execute(
+            "DELETE FROM chat_sessions WHERE user_id = ? "
+            f"AND thread_id IN ({placeholders})",
+            del_params,
         )
         if _table_exists(con, "session_messages"):
             con.execute(
-                "UPDATE session_messages SET user_id = ? WHERE user_id = ?",
-                (user_id, LEGACY_USER_ID),
+                "UPDATE session_messages SET user_id = ? "
+                f"WHERE user_id = ? AND thread_id IN ({placeholders})",
+                rows_params,
             )
         if _table_exists(con, "thread_summaries"):
             con.execute(
-                "UPDATE thread_summaries SET user_id = ? WHERE user_id = ?",
-                (user_id, LEGACY_USER_ID),
+                "INSERT OR IGNORE INTO thread_summaries "
+                "(user_id, thread_id, agent, summary, covered_count, model, updated_at) "
+                "SELECT ?, thread_id, agent, summary, covered_count, model, updated_at "
+                "FROM thread_summaries WHERE user_id = ? "
+                f"AND thread_id IN ({placeholders})",
+                rows_params,
             )
+            con.execute(
+                "DELETE FROM thread_summaries WHERE user_id = ? "
+                f"AND thread_id IN ({placeholders})",
+                del_params,
+            )
+        rebind_checkpoint_threads(
+            con, _scoped_rebind_map(con, source, user_id, source_ids)
+        )
+        target_ids.update(source_ids)
+        claimed_count += len(source_ids)
+    # 旧库里没有用户维度的 checkpoint（键就是裸 thread_id）：整体归给首个账号。
+    legacy_map = {
+        thread_id: scoped_thread_id(user_id, thread_id)
+        for thread_id in _checkpoint_thread_ids(con)
+        if "::" not in thread_id
+    }
+    rebind_checkpoint_threads(con, legacy_map)
     con.execute(
         "INSERT OR REPLACE INTO app_meta (key, value) VALUES (?, ?)",
         (LEGACY_CLAIMED_KEY, str(now if now is not None else now_ms())),
     )
-    return cur.rowcount
+    return claimed_count
 
 
 def claim_legacy_sessions(
@@ -272,7 +398,11 @@ def claim_legacy_sessions(
 def merge_guest_sessions(
     db_path: str | Path, source_user_id: str, target_user_id: str
 ) -> int:
-    """把游客名下的会话迁移到账号；thread_id 冲突的会话保持不动，避免串数据。"""
+    """把游客名下的会话迁移到账号；thread_id 冲突的会话保持不动，避免串数据。
+
+    业务表主键含 user_id：先按目标用户插入（冲突则跳过），再删来源行；
+    checkpoint / writes 的复合键同步改写，游客历史才不会在登录后"消失"。
+    """
     if not source_user_id or not target_user_id or source_user_id == target_user_id:
         return 0
     path = Path(db_path)
@@ -295,24 +425,45 @@ def merge_guest_sessions(
             thread_ids = [row["thread_id"] for row in rows]
             if thread_ids:
                 placeholders = ",".join("?" for _ in thread_ids)
-                params: list[Any] = [target_user_id, source_user_id, *thread_ids]
+                rows_params: list[Any] = [target_user_id, source_user_id, *thread_ids]
+                del_params: list[Any] = [source_user_id, *thread_ids]
                 con.execute(
-                    "UPDATE chat_sessions SET user_id = ? "
+                    "INSERT OR IGNORE INTO chat_sessions "
+                    "(thread_id, user_id, title, preview, created_at, updated_at) "
+                    f"SELECT thread_id, ?, title, preview, created_at, updated_at "
+                    f"FROM chat_sessions WHERE user_id = ? AND thread_id IN ({placeholders})",
+                    rows_params,
+                )
+                con.execute(
+                    "DELETE FROM chat_sessions "
                     f"WHERE user_id = ? AND thread_id IN ({placeholders})",
-                    params,
+                    del_params,
                 )
                 if _table_exists(con, "session_messages"):
                     con.execute(
                         "UPDATE session_messages SET user_id = ? "
                         f"WHERE user_id = ? AND thread_id IN ({placeholders})",
-                        params,
+                        rows_params,
                     )
                 if _table_exists(con, "thread_summaries"):
                     con.execute(
-                        "UPDATE thread_summaries SET user_id = ? "
-                        f"WHERE user_id = ? AND thread_id IN ({placeholders})",
-                        params,
+                        "INSERT OR IGNORE INTO thread_summaries "
+                        "(user_id, thread_id, agent, summary, covered_count, model, updated_at) "
+                        f"SELECT ?, thread_id, agent, summary, covered_count, model, updated_at "
+                        f"FROM thread_summaries WHERE user_id = ? "
+                        f"AND thread_id IN ({placeholders})",
+                        rows_params,
                     )
+                    con.execute(
+                        "DELETE FROM thread_summaries "
+                        f"WHERE user_id = ? AND thread_id IN ({placeholders})",
+                        del_params,
+                    )
+                # 只改写本次真正迁移的会话；冲突留在游客名下的 checkpoint 不能动。
+                rebind_checkpoint_threads(
+                    con,
+                    _scoped_rebind_map(con, source_user_id, target_user_id, thread_ids),
+                )
             con.execute("COMMIT")
             return len(thread_ids)
         except BaseException:
@@ -343,26 +494,8 @@ class SessionStore:
     def _init_schema(self) -> None:
         with self._connect() as con:
             con.execute("PRAGMA journal_mode=WAL")
-            con.execute(
-                """
-                CREATE TABLE IF NOT EXISTS chat_sessions (
-                    thread_id TEXT PRIMARY KEY,
-                    user_id TEXT NOT NULL DEFAULT 'legacy',
-                    title TEXT NOT NULL DEFAULT '',
-                    preview TEXT NOT NULL DEFAULT '',
-                    created_at INTEGER NOT NULL,
-                    updated_at INTEGER NOT NULL
-                )
-                """
-            )
-            columns = {
-                row["name"]
-                for row in con.execute("PRAGMA table_info(chat_sessions)").fetchall()
-            }
-            if "user_id" not in columns:
-                con.execute(
-                    "ALTER TABLE chat_sessions ADD COLUMN user_id TEXT NOT NULL DEFAULT 'legacy'"
-                )
+            self._migrate_chat_sessions(con)
+            self._migrate_thread_summaries(con)
             con.execute(
                 "CREATE INDEX IF NOT EXISTS idx_chat_sessions_updated "
                 "ON chat_sessions(updated_at DESC)"
@@ -399,54 +532,133 @@ class SessionStore:
             )
             con.execute(
                 """
-                CREATE TABLE IF NOT EXISTS thread_summaries (
-                    thread_id TEXT NOT NULL,
-                    agent TEXT NOT NULL DEFAULT 'general',
-                    user_id TEXT NOT NULL,
-                    summary TEXT NOT NULL DEFAULT '',
-                    covered_count INTEGER NOT NULL DEFAULT 0,
-                    model TEXT NOT NULL DEFAULT '',
-                    updated_at INTEGER NOT NULL,
-                    PRIMARY KEY (thread_id, agent)
-                )
-                """
-            )
-            # 旧库兼容：thread_summaries 旧主键仅 thread_id，需重建为 (thread_id, agent)。
-            ts_columns = {
-                row["name"]
-                for row in con.execute("PRAGMA table_info(thread_summaries)").fetchall()
-            }
-            if "agent" not in ts_columns:
-                con.execute("ALTER TABLE thread_summaries RENAME TO thread_summaries_old")
-                con.execute(
-                    """
-                    CREATE TABLE thread_summaries (
-                        thread_id TEXT NOT NULL,
-                        agent TEXT NOT NULL DEFAULT 'general',
-                        user_id TEXT NOT NULL,
-                        summary TEXT NOT NULL DEFAULT '',
-                        covered_count INTEGER NOT NULL DEFAULT 0,
-                        model TEXT NOT NULL DEFAULT '',
-                        updated_at INTEGER NOT NULL,
-                        PRIMARY KEY (thread_id, agent)
-                    )
-                    """
-                )
-                con.execute(
-                    "INSERT OR IGNORE INTO thread_summaries "
-                    "(thread_id, agent, user_id, summary, covered_count, model, updated_at) "
-                    "SELECT thread_id, 'general', user_id, summary, covered_count, model, updated_at "
-                    "FROM thread_summaries_old"
-                )
-                con.execute("DROP TABLE thread_summaries_old")
-            con.execute(
-                """
                 CREATE TABLE IF NOT EXISTS app_meta (
                     key TEXT PRIMARY KEY,
                     value TEXT NOT NULL DEFAULT ''
                 )
                 """
             )
+
+    @staticmethod
+    def _migrate_chat_sessions(con: sqlite3.Connection) -> None:
+        """会话表主键升级为 (thread_id, user_id)。
+
+        thread_id 由客户端生成、可被伪造，不能单独当唯一键——否则别的用户用同一个
+        thread_id 就能顶掉/冒名本用户的会话。旧库（thread_id 单列主键）在此重建。
+        """
+        columns = {
+            row["name"]: row
+            for row in con.execute("PRAGMA table_info(chat_sessions)").fetchall()
+        }
+        if not columns:
+            con.execute(
+                """
+                CREATE TABLE IF NOT EXISTS chat_sessions (
+                    thread_id TEXT NOT NULL,
+                    user_id TEXT NOT NULL DEFAULT 'legacy',
+                    title TEXT NOT NULL DEFAULT '',
+                    preview TEXT NOT NULL DEFAULT '',
+                    created_at INTEGER NOT NULL,
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (thread_id, user_id)
+                )
+                """
+            )
+            return
+        if "user_id" not in columns:
+            con.execute(
+                "ALTER TABLE chat_sessions ADD COLUMN user_id TEXT NOT NULL DEFAULT 'legacy'"
+            )
+        pk_columns = [
+            row["name"]
+            for row in con.execute("PRAGMA table_info(chat_sessions)").fetchall()
+            if row["pk"]
+        ]
+        if pk_columns == ["thread_id", "user_id"]:
+            return
+        con.execute("ALTER TABLE chat_sessions RENAME TO chat_sessions_old")
+        con.execute(
+            """
+            CREATE TABLE chat_sessions (
+                thread_id TEXT NOT NULL,
+                user_id TEXT NOT NULL DEFAULT 'legacy',
+                title TEXT NOT NULL DEFAULT '',
+                preview TEXT NOT NULL DEFAULT '',
+                created_at INTEGER NOT NULL,
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (thread_id, user_id)
+            )
+            """
+        )
+        con.execute(
+            "INSERT OR IGNORE INTO chat_sessions "
+            "(thread_id, user_id, title, preview, created_at, updated_at) "
+            "SELECT thread_id, user_id, title, preview, created_at, updated_at "
+            "FROM chat_sessions_old"
+        )
+        con.execute("DROP TABLE chat_sessions_old")
+
+    @staticmethod
+    def _migrate_thread_summaries(con: sqlite3.Connection) -> None:
+        """摘要表主键升级为 (user_id, thread_id, agent)。
+
+        旧主键 (thread_id, agent) 缺用户维度：两个用户用同一个 thread_id 时，
+        后写入的一方会覆盖前者的滚动摘要。
+        """
+        columns = {
+            row["name"]
+            for row in con.execute("PRAGMA table_info(thread_summaries)").fetchall()
+        }
+        if not columns:
+            con.execute(
+                """
+                CREATE TABLE IF NOT EXISTS thread_summaries (
+                    user_id TEXT NOT NULL,
+                    thread_id TEXT NOT NULL,
+                    agent TEXT NOT NULL DEFAULT 'general',
+                    summary TEXT NOT NULL DEFAULT '',
+                    covered_count INTEGER NOT NULL DEFAULT 0,
+                    model TEXT NOT NULL DEFAULT '',
+                    updated_at INTEGER NOT NULL,
+                    PRIMARY KEY (user_id, thread_id, agent)
+                )
+                """
+            )
+            return
+        pk_columns = [
+            row["name"]
+            for row in con.execute("PRAGMA table_info(thread_summaries)").fetchall()
+            if row["pk"]
+        ]
+        if pk_columns == ["user_id", "thread_id", "agent"]:
+            return
+        # 旧库：agent 列可能缺失，主键也可能还是 (thread_id, agent)。
+        if "agent" not in columns:
+            con.execute(
+                "ALTER TABLE thread_summaries ADD COLUMN agent TEXT NOT NULL DEFAULT 'general'"
+            )
+        con.execute("ALTER TABLE thread_summaries RENAME TO thread_summaries_old")
+        con.execute(
+            """
+            CREATE TABLE thread_summaries (
+                user_id TEXT NOT NULL,
+                thread_id TEXT NOT NULL,
+                agent TEXT NOT NULL DEFAULT 'general',
+                summary TEXT NOT NULL DEFAULT '',
+                covered_count INTEGER NOT NULL DEFAULT 0,
+                model TEXT NOT NULL DEFAULT '',
+                updated_at INTEGER NOT NULL,
+                PRIMARY KEY (user_id, thread_id, agent)
+            )
+            """
+        )
+        con.execute(
+            "INSERT OR IGNORE INTO thread_summaries "
+            "(user_id, thread_id, agent, summary, covered_count, model, updated_at) "
+            "SELECT user_id, thread_id, agent, summary, covered_count, model, updated_at "
+            "FROM thread_summaries_old"
+        )
+        con.execute("DROP TABLE thread_summaries_old")
 
     @staticmethod
     def _row_to_session(row: sqlite3.Row) -> dict[str, Any]:
@@ -524,7 +736,11 @@ class SessionStore:
         now: int | None = None,
         agent: str = "general",
     ) -> dict[str, Any] | None:
-        """记录一条用户消息：建会话/刷新预览，并写入用户消息索引。"""
+        """记录一条用户消息：建会话/刷新预览，并写入用户消息索引。
+
+        会话主键是 (thread_id, user_id)：thread_id 由客户端生成，别的用户用同一个
+        thread_id 只是各自新建一条会话，不会顶掉本用户的记录。
+        """
         normalized = normalize_text(text)
         if not user_id or not thread_id or not normalized:
             return None
@@ -534,8 +750,8 @@ class SessionStore:
         preview = make_preview(normalized)
         with self._connect() as con:
             row = con.execute(
-                "SELECT title, user_id FROM chat_sessions WHERE thread_id = ?",
-                (thread_id,),
+                "SELECT 1 FROM chat_sessions WHERE thread_id = ? AND user_id = ?",
+                (thread_id, user_id),
             ).fetchone()
             if row is None:
                 con.execute(
@@ -545,13 +761,11 @@ class SessionStore:
                     (thread_id, user_id, title, preview, ts, ts),
                 )
             else:
-                if row["user_id"] != user_id:
-                    raise SessionOwnershipError(thread_id)
                 con.execute(
                     "UPDATE chat_sessions SET "
                     "title = CASE WHEN title = '' THEN ? ELSE title END, "
-                    "preview = ?, updated_at = ? WHERE thread_id = ?",
-                    (title, preview, ts, thread_id),
+                    "preview = ?, updated_at = ? WHERE thread_id = ? AND user_id = ?",
+                    (title, preview, ts, thread_id, user_id),
                 )
             con.execute(
                 "INSERT INTO session_messages "
@@ -668,26 +882,39 @@ class SessionStore:
             )
             return True
 
-    def backfill(self, describe: Callable[[str], dict[str, Any] | None], user_id: str) -> int:
-        """为缺少摘要的旧 checkpoint 补建会话（仅对当前用户可见）。"""
+    def backfill(
+        self, describe: Callable[[str, str], dict[str, Any] | None], user_id: str
+    ) -> int:
+        """为缺少摘要的旧 checkpoint 补建会话（仅对当前用户可见）。
+
+        checkpoint 用「用户 + 会话」复合键存储，这里只检索当前用户前缀下的键，
+        再还原成原始 thread_id；别人的会话既不会被看到，也不会被认领。
+        """
+        prefix = scope_prefix(user_id)
         with self._connect() as con:
             try:
-                thread_ids = [
+                scoped_ids = [
                     row["thread_id"]
-                    for row in con.execute("SELECT DISTINCT thread_id FROM checkpoints")
+                    for row in con.execute(
+                        "SELECT DISTINCT thread_id FROM checkpoints WHERE thread_id LIKE ?",
+                        (f"{prefix}%",),
+                    )
                 ]
             except sqlite3.OperationalError:
-                thread_ids = []
+                scoped_ids = []
             existing = {
                 row["thread_id"]
-                for row in con.execute("SELECT thread_id FROM chat_sessions")
+                for row in con.execute(
+                    "SELECT thread_id FROM chat_sessions WHERE user_id = ?", (user_id,)
+                )
             }
+        thread_ids = [unscoped_thread_id(item) for item in scoped_ids]
         created = 0
         for thread_id in thread_ids:
             if thread_id in existing:
                 continue
             try:
-                info = describe(thread_id)
+                info = describe(user_id, thread_id)
             except Exception:
                 info = None
             if not info:
@@ -712,7 +939,7 @@ class SessionStore:
     def backfill_messages(
         self,
         user_id: str,
-        load_history: Callable[[str], list[dict[str, Any]]],
+        load_history: Callable[[str, str], list[dict[str, Any]]],
     ) -> int:
         """为当前用户缺少消息索引的旧会话补建可搜索内容。"""
         with self._connect() as con:
@@ -729,7 +956,7 @@ class SessionStore:
         inserted = 0
         for thread_id in thread_ids:
             try:
-                history = load_history(thread_id)
+                history = load_history(user_id, thread_id)
             except Exception:
                 continue
             rows = []
@@ -809,13 +1036,13 @@ class SessionStore:
         with self._connect() as con:
             con.execute(
                 "INSERT INTO thread_summaries "
-                "(thread_id, agent, user_id, summary, covered_count, model, updated_at) "
+                "(user_id, thread_id, agent, summary, covered_count, model, updated_at) "
                 "VALUES (?, ?, ?, ?, ?, ?, ?) "
-                "ON CONFLICT(thread_id, agent) DO UPDATE SET "
-                "user_id = excluded.user_id, summary = excluded.summary, "
+                "ON CONFLICT(user_id, thread_id, agent) DO UPDATE SET "
+                "summary = excluded.summary, "
                 "covered_count = excluded.covered_count, model = excluded.model, "
                 "updated_at = excluded.updated_at",
-                (thread_id, agent, user_id, summary, max(0, int(covered_count)), model, ts),
+                (user_id, thread_id, agent, summary, max(0, int(covered_count)), model, ts),
             )
 
 
@@ -826,7 +1053,6 @@ __all__ = [
     "MessageTimeMiddleware",
     "PREVIEW_MAX_LENGTH",
     "RENAME_MAX_LENGTH",
-    "SessionOwnershipError",
     "SessionStore",
     "TITLE_MAX_LENGTH",
     "claim_legacy_sessions",
@@ -839,5 +1065,6 @@ __all__ = [
     "normalize_text",
     "now_ms",
     "parse_timestamp",
+    "rebind_checkpoint_threads",
     "stamp_message_time",
 ]

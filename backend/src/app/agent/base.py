@@ -12,19 +12,27 @@ from __future__ import annotations
 import asyncio
 import time
 import uuid
+from collections import OrderedDict
+from collections.abc import AsyncIterator
 from dataclasses import dataclass
-from typing import Any, AsyncIterator
+from typing import Any
 
 from langchain.agents import create_agent
-from langchain_core.messages import AIMessage, AIMessageChunk, HumanMessage, RemoveMessage, ToolMessage
+from langchain_core.messages import (
+    AIMessage,
+    AIMessageChunk,
+    HumanMessage,
+    RemoveMessage,
+    ToolMessage,
+)
 from langgraph.graph.message import REMOVE_ALL_MESSAGES
 
 from app.agent.citations import bind_registry
-from app.agent.middleware.context import ContextMiddleware
 from app.agent.middleware import (
     base_middleware,
     merge_middleware,
 )
+from app.agent.middleware.context import ContextMiddleware
 from app.agent.models import (
     ModelFactory,
     map_request_params,
@@ -33,11 +41,13 @@ from app.agent.models import (
 from app.agent.prompts import build_system_prompt
 from app.agent.state import StreamState
 from app.agent.tools import merge_tools, web_search
-from app.core.logging import logger
+from app.core.config import AGENT_CACHE_MAX_MODELS
 from app.core.db import AgentRuntime
+from app.core.logging import logger
 from app.core.schemas import ChatRequest
 from app.core.session_store import stamp_message_time
 from app.core.text import content_to_text, extract_query, extract_reasoning
+from app.core.thread_key import scoped_thread_id
 
 # ---- 历史消息通用解析：token 用量、思考、工具步骤与来源 ----
 # 所有模式共用同一 checkpointer；历史读取统一还原这些字段，
@@ -247,7 +257,8 @@ class BaseMode:
     def __init__(self, config: ModeConfig, runtime: AgentRuntime):
         self.config = config
         self.runtime = runtime
-        self._agents: dict[str, Any] = {}
+        # agent 按模型名缓存，按 LRU 收敛（见 _evict_agents）。
+        self._agents: OrderedDict[str, Any] = OrderedDict()
         self._lock = asyncio.Lock()
 
     @property
@@ -287,11 +298,21 @@ class BaseMode:
         if not name:
             raise RuntimeError("未配置默认模型")
         if name in self._agents:
+            # 命中后移到队尾，队首的就是最久没用的（LRU）。
+            self._agents.move_to_end(name)
             return self._agents[name]
         async with self._lock:
             if name not in self._agents:
                 self._agents[name] = await asyncio.to_thread(self.build_agent, name)
+                self._evict_agents()
+            self._agents.move_to_end(name)
             return self._agents[name]
+
+    def _evict_agents(self) -> None:
+        """agent 缓存按 LRU 收敛，避免任意模型名把内存撑爆。"""
+        limit = AGENT_CACHE_MAX_MODELS
+        while len(self._agents) > limit:
+            self._agents.popitem(last=False)
 
     def build_messages(
         self, prompt: str, image_url: str | None = None, *, agent: str | None = None
@@ -299,6 +320,7 @@ class BaseMode:
         """封装一条带时间戳的用户消息；图片模式追加 image 块。"""
         msg_id = str(uuid.uuid4())
         agent_key = agent or self.config.key
+        content: str | list[str | dict[str, Any]]
         if self.config.enable_image and image_url and image_url.strip():
             content = [
                 {"type": "image", "url": image_url},
@@ -315,8 +337,16 @@ class BaseMode:
         message = message.model_copy(update={"additional_kwargs": additional})
         return [message]
 
-    def build_config(self, thread_id: str) -> dict[str, Any]:
-        return {"configurable": {"thread_id": thread_id}}
+    def build_config(self, user_id: str, thread_id: str) -> dict[str, Any]:
+        """构造 LangGraph 的线程配置。
+
+        checkpoint 表只有 thread_id 一个键，没有用户维度，所以这里用
+        「用户 + 会话」复合键：别的用户即便知道 thread_id，也只会写到自己的
+        命名空间，读取时同样取不到对方的数据（见 app.core.thread_key）。
+        """
+        return {
+            "configurable": {"thread_id": scoped_thread_id(user_id, thread_id)}
+        }
 
     @staticmethod
     def _last_human_index(messages: list[Any]) -> int | None:
@@ -404,7 +434,7 @@ class BaseMode:
                 break
             yield mode, data
 
-    def _settle_message(self, state: "StreamState", finish: str) -> list[tuple[str, Any]]:
+    def _settle_message(self, state: StreamState, finish: str) -> list[tuple[str, Any]]:
         """结算一条已结束的 AI 消息：按 finish_reason 决定正文/思考的归属。
 
         正文/思考在流式过程中已按 token 实时下发（见 translate_chunk）；这里只补齐
@@ -438,7 +468,7 @@ class BaseMode:
         return events
 
     def translate_chunk(
-        self, mode: str, data: Any, state: "StreamState"
+        self, mode: str, data: Any, state: StreamState
     ) -> list[tuple[str, Any]]:
         """把一次 astream 产出翻译为对外事件（基础能力）。
 
@@ -574,6 +604,21 @@ class BaseMode:
         text = content_to_text(chunk.content, join_sep="")
         return [("text", {"delta": text})] if text else []
 
+    def settle_pending(self, state: StreamState) -> list[tuple[str, Any]]:
+        """流结束时的收尾兜底：结算尚未收尾的消息与残留思考。
+
+        模型未按 finish_reason 正常收尾（被限流中断、连接被掐断）时，正文/思考
+        会静默丢失；这里统一补齐。各模式覆写 stream 时复用本方法，不要各写一份。
+        """
+        events: list[tuple[str, Any]] = []
+        if state.msg_id or state.msg_text or state.msg_reasoning:
+            events.extend(self._settle_message(state, ""))
+            state.msg_id = ""
+        if state.pending_reasoning:
+            events.append(("thinking", {"delta": "".join(state.pending_reasoning)}))
+            state.pending_reasoning.clear()
+        return events
+
     async def stream(self, request: ChatRequest, user_id: str) -> AsyncIterator[tuple[str, Any]]:
         """模板方法：prepare → invoke → translate → finalize。
 
@@ -585,7 +630,7 @@ class BaseMode:
         started_at = time.perf_counter()
         try:
             agent = await self.get_agent(request.model)
-            thread_config = self.build_config(request.thread_id)
+            thread_config = self.build_config(user_id, request.thread_id)
             prompt = (request.message or "").strip()
             if not prompt and not request.regenerate:
                 yield ("error", {"message": "消息不能为空"})
@@ -603,13 +648,8 @@ class BaseMode:
                     yield (event, payload)
             # 收尾兜底：流结束时尚未结算的消息（模型未按 finish_reason 正常收尾，
             # 如被限流中断）按最终回答结算，避免正文/思考静默丢失。
-            if state.msg_id or state.msg_text or state.msg_reasoning:
-                for event, payload in self._settle_message(state, ""):
-                    yield (event, payload)
-                state.msg_id = ""
-            if state.pending_reasoning:
-                yield ("thinking", {"delta": "".join(state.pending_reasoning)})
-                state.pending_reasoning.clear()
+            for event, payload in self.settle_pending(state):
+                yield (event, payload)
             answer_text = "".join(state.answer_parts).strip()
             if answer_text:
                 await asyncio.to_thread(
@@ -624,7 +664,9 @@ class BaseMode:
             yield ("done", {"thread_id": request.thread_id, "model": state.model})
         except asyncio.CancelledError:
             if agent is not None:
-                await self._cleanup_after_cancel(agent, self.build_config(request.thread_id))
+                await self._cleanup_after_cancel(
+                    agent, self.build_config(user_id, request.thread_id)
+                )
             raise
         except Exception as exc:
             logger.exception("%s 模式回答失败", self.config.key)
@@ -633,13 +675,16 @@ class BaseMode:
     def friendly_error(self, exc: BaseException) -> str:
         return self.config.default_error
 
-    def get_messages(self, thread_id: str) -> list[dict[str, Any]]:
+    def get_messages(self, user_id: str, thread_id: str) -> list[dict[str, Any]]:
         """通用历史读取：还原角色、模式、思考、工具步骤/来源与 token 用量。
 
         所有模式共用同一 checkpointer，历史接口也统一走基类读取器；
         用量/思考/步骤/来源属于通用展示能力，不能只由某个模式自己还原。
+        读取用用户维度复合键，只能取到本用户自己的会话。
         """
-        checkpoint = self.runtime.checkpointer.get({"configurable": {"thread_id": thread_id}})
+        checkpoint = self.runtime.checkpointer.get(
+            {"configurable": {"thread_id": scoped_thread_id(user_id, thread_id)}}
+        )
         if not checkpoint:
             return []
         channel_values = checkpoint.get("channel_values") or {}
@@ -697,7 +742,7 @@ class BaseMode:
                         })
                     steps_this_turn: list[dict[str, Any]] = []
                     for tool_call in tool_calls:
-                        step = {
+                        step: dict[str, Any] = {
                             "id": str(tool_call.get("id") or ""),
                             "name": str(tool_call.get("name") or ""),
                             "query": extract_query(tool_call.get("args")),
@@ -742,31 +787,34 @@ class BaseMode:
                         pending_model = ""
 
             elif isinstance(msg, ToolMessage):
-                step = step_map.get(str(msg.tool_call_id or ""))
-                if step is None:
+                matched = step_map.get(str(msg.tool_call_id or ""))
+                if matched is None:
                     continue
                 info = _summarize_tool_result(
-                    str(msg.name or step["name"]),
+                    str(msg.name or matched["name"]),
                     _tool_output_text(msg),
                     artifact=getattr(msg, "artifact", None),
                 )
-                step["status"] = info["status"]
-                step["summary"] = info["summary"]
-                step["result"] = info.get("result", "")
+                matched["status"] = info["status"]
+                matched["summary"] = info["summary"]
+                matched["result"] = info.get("result", "")
                 if info["sources"]:
-                    step["sources"] = info["sources"]
+                    matched["sources"] = info["sources"]
         return result
 
-    def clear_messages(self, thread_id: str) -> None:
-        self.runtime.checkpointer.delete_thread(thread_id)
+    def clear_messages(self, user_id: str, thread_id: str) -> None:
+        """删除本用户该会话的 checkpoint（含 writes），不动别人的命名空间。"""
+        self.runtime.checkpointer.delete_thread(scoped_thread_id(user_id, thread_id))
 
-    def describe_session(self, thread_id: str) -> dict[str, Any] | None:
+    def describe_session(self, user_id: str, thread_id: str) -> dict[str, Any] | None:
         from app.core.session_store import describe_from_history
 
-        history = self.get_messages(thread_id)
+        history = self.get_messages(user_id, thread_id)
         if not history:
             return None
-        checkpoint = self.runtime.checkpointer.get({"configurable": {"thread_id": thread_id}})
+        checkpoint = self.runtime.checkpointer.get(
+            {"configurable": {"thread_id": scoped_thread_id(user_id, thread_id)}}
+        )
         timestamp = checkpoint.get("ts") if isinstance(checkpoint, dict) else None
         return describe_from_history(history, timestamp)
 

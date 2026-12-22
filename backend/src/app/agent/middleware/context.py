@@ -24,6 +24,7 @@ from langchain_core.messages import AIMessage, HumanMessage, SystemMessage, Tool
 from app.core import config as app_config
 from app.core.logging import logger
 from app.core.text import content_to_text
+from app.core.thread_key import unscoped_thread_id
 
 # 来源标注行：匹配形如「[3] 来源：文件名（p.12）」或旧格式「【3】来源：文件名 p.12」，
 # 用于压缩历史工具结果时保留引用行。只约定"方括号序号 + 来源字样"这一通用结构，
@@ -276,13 +277,18 @@ class ContextMiddleware(AgentMiddleware):
 
     @staticmethod
     def _runtime_ids(request: ModelRequest) -> tuple[str, str, str]:
+        """取出 (thread_id, user_id, agent)。
+
+        checkpoint 用「用户 + 会话」复合键，execution_info.thread_id 拿到的是复合键；
+        摘要表按原始 thread_id 存取，这里要还原，否则摘要读写会错位。
+        """
         runtime = getattr(request, "runtime", None)
         execution_info = getattr(runtime, "execution_info", None)
         thread_id = getattr(execution_info, "thread_id", "") or ""
         context = getattr(runtime, "context", None)
         user_id = context_field(context, "user_id")
         agent = context_field(context, "agent")
-        return str(thread_id), user_id, agent or "general"
+        return unscoped_thread_id(str(thread_id)), user_id, agent or "general"
 
     def _store_key(self, user_id: str, thread_id: str, agent: str) -> tuple[Any, ...]:
         return (user_id, thread_id, agent)
