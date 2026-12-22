@@ -1,7 +1,7 @@
 """离线入库 CLI（解耦后的薄封装）。
 
-    uv run python -m app.rag.ingest --dry-run
-    uv run python -m app.rag.ingest --mode incremental
+    uv run python -m app.rag.ingest --rag-id genshin --dry-run
+    uv run python -m app.rag.ingest --rag-id recipe --mode incremental
     uv run python -m app.rag.ingest --mode full --collection genshin_lore_v2
     uv run python -m app.rag.ingest --assets-dir F:/lore/assets --mode full
 
@@ -14,6 +14,7 @@ from __future__ import annotations
 import argparse
 
 from app.core.logging import logger, setup_logging
+from app.rag.config import get_profile
 from app.rag.updater import (
     RagUpdateService,
     RebuildRequired,
@@ -88,7 +89,8 @@ def _selected_specs(service: RagUpdateService, parts: str, images: str):
 
 
 def main() -> None:
-    parser = argparse.ArgumentParser(description="原神知识库离线入库")
+    parser = argparse.ArgumentParser(description="RAG 知识库离线入库")
+    parser.add_argument("--rag-id", default="genshin", help="目标知识库实例（RAG_PROFILES 中声明）")
     parser.add_argument("--mode", choices=("incremental", "full"), default="incremental")
     parser.add_argument("--assets-dir", help="覆盖素材目录（相对路径以 backend/ 为基准）")
     parser.add_argument("--manifest", help="覆盖 manifest.json 路径")
@@ -104,8 +106,13 @@ def main() -> None:
     setup_logging()
 
     mode = "full" if args.rebuild else args.mode
+    try:
+        profile = get_profile(args.rag_id)
+    except KeyError as exc:
+        raise SystemExit(str(exc)) from exc
     result = None
     service = RagUpdateService(
+        profile=profile,
         manifest_path=args.manifest,
         assets_dir=args.assets_dir,
         state_path=args.state,

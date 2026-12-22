@@ -104,7 +104,10 @@ class _Emb:
 
 class RetrievalCacheTests(unittest.TestCase):
     def setUp(self):
+        from dataclasses import replace
+
         import app.rag.retriever as rt
+        from app.rag.config import default_profile
 
         self.rt = rt
         self.clock = FakeClock()
@@ -116,25 +119,35 @@ class RetrievalCacheTests(unittest.TestCase):
             {"content": "第二条内容", "source": "b.pdf", "doc_type": "pdf", "page": 2},
         ]
         self.version = {"value": "v1"}
+        profile = replace(
+            default_profile(),
+            retrieval_cache_enabled=True,
+            rerank_enabled=True,
+            hybrid_enabled=True,
+        )
 
         self.patches = [
             mock.patch.object(
-                rt, "_retrieval_cache", TTLCache(maxsize=2, ttl=60, clock=self.clock)
+                rt,
+                "_retrieval_caches",
+                {profile.rag_id: TTLCache(maxsize=2, ttl=60, clock=self.clock)},
             ),
-            mock.patch.object(rt, "RETRIEVAL_CACHE_ENABLED", True),
-            mock.patch.object(rt, "RERANK_ENABLED", True),
-            mock.patch.object(rt, "HYBRID_ENABLED", True),
-            mock.patch.object(rt, "_index_version", lambda: self.version["value"]),
-            mock.patch.object(rt, "get_embeddings", lambda: _Emb(self.counter)),
+            mock.patch.object(rt, "default_profile", lambda: profile),
+            mock.patch.object(
+                rt, "_index_version", lambda *args, **kwargs: self.version["value"]
+            ),
+            mock.patch.object(rt, "get_embeddings", lambda *args, **kwargs: _Emb(self.counter)),
         ]
 
-        def fake_search(query_vector, query_text=None, limit=0, candidates=0, hybrid=True):
+        def fake_search(
+            query_vector, query_text=None, limit=0, candidates=0, hybrid=True, **kwargs
+        ):
             self.counter["search"] += 1
             if self.search_error[0] is not None:
                 raise self.search_error[0]
             return [dict(hit) for hit in self.search_hits]
 
-        def fake_rerank(query, hits, top_k):
+        def fake_rerank(query, hits, top_k, **kwargs):
             self.counter["rerank"] += 1
             result = self.rerank_result[0]
             if result is None:

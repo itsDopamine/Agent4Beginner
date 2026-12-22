@@ -10,6 +10,7 @@ import re
 import zipfile
 from xml.etree import ElementTree as ET
 
+from app.rag.config import RagProfile
 from app.rag.contracts import ParsedDocument, SourceSpec
 from app.rag.sources.base import BaseAdapter, require_path
 
@@ -160,7 +161,13 @@ class _OfficeAdapter(BaseAdapter):
     reader = staticmethod(lambda path: "")
     default_doc_type = "document"
 
-    def parse(self, spec: SourceSpec, *, force: bool = False) -> ParsedDocument:
+    def parse(
+        self,
+        spec: SourceSpec,
+        *,
+        force: bool = False,
+        profile: RagProfile | None = None,
+    ) -> ParsedDocument:
         path = require_path(spec)
         text = self.cached_text(
             spec,
@@ -168,6 +175,7 @@ class _OfficeAdapter(BaseAdapter):
             self.default_doc_type,
             force=force,
             parse_fn=lambda: self.reader(path),
+            profile=profile,
         )
         return self.document(
             spec,

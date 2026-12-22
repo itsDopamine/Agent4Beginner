@@ -1,11 +1,9 @@
-"""Milvus 向量库封装（collection v2，支持运行时热切换）。
+"""Milvus 向量库封装（collection v2，支持多 profile 与运行时热切换）。
 
 schema 同时包含 dense（稠密向量）与 BM25 Function 生成的 sparse（稀疏向量），
-检索走 dense + BM25 混合召回 + RRF 融合。Milvus Lite 3.x 已支持 BM25 Function
-与 hybrid_search；建库与查询共用 app.rag.embeddings。
-
-连接按 (MILVUS_URI, MILVUS_TOKEN) 签名缓存，reload_client() 可清缓存并重连；
-active_collection 存在工程内 JSON 指针中，全量更新写入新 collection 后切换指针。
+检索走 dense + BM25 混合召回 + RRF 融合。连接按 profile 的
+(MILVUS_URI, MILVUS_TOKEN) 签名缓存；active_collection JSON 指针按 profile
+的 db_dir 隔离，全量写入新 collection 后切换指针。
 """
 
 from __future__ import annotations
@@ -17,22 +15,7 @@ import re
 import threading
 from typing import Any
 
-from app.domains.genshin.config import (
-    CANDIDATE_K,
-    COLLECTION_NAME,
-    DB_DIR,
-    EMBEDDING_DIM,
-    EMBEDDING_MODEL,
-    HYBRID_ENABLED,
-    INGEST_STATE_PATH,
-    MILVUS_TOKEN,
-    MILVUS_URI,
-    RERANK_ENABLED,
-    RERANK_MODEL,
-    RRF_K,
-    SCHEMA_VERSION,
-    TOP_K,
-)
+from app.rag.config import RagProfile, default_profile
 
 # pymilvus 导入时会读取 MILVUS_URI 环境变量；本地路径由本模块显式传入 MilvusClient，
 # 若环境变量是本地路径先从进程中移除，避免 pymilvus 按远程 URI 格式解析报错。
@@ -41,7 +24,6 @@ if os.getenv("MILVUS_URI") and "://" not in os.getenv("MILVUS_URI", ""):
 
 from pymilvus import AnnSearchRequest, DataType, Function, FunctionType, MilvusClient, RRFRanker
 
-ACTIVE_COLLECTION_PATH = DB_DIR / "active_collection.json"
 COLLECTION_NAME_PATTERN = re.compile(r"^[A-Za-z][A-Za-z0-9_]{0,63}$")
 
 _client_cache: dict[tuple[str, str], MilvusClient] = {}
@@ -68,62 +50,71 @@ def _validate_collection_name(name: str) -> str:
     return value
 
 
-def get_active_collection() -> str:
-    """读取运行时活跃 collection；文件缺失或损坏时回退到配置名。"""
-    if ACTIVE_COLLECTION_PATH.is_file():
+def get_active_collection(profile: RagProfile | None = None) -> str:
+    """读取 profile 的活跃 collection；文件缺失或损坏时回退到配置名。"""
+    p = profile or default_profile()
+    path = p.active_collection_path
+    if path.is_file():
         try:
-            data = json.loads(ACTIVE_COLLECTION_PATH.read_text(encoding="utf-8"))
+            data = json.loads(path.read_text(encoding="utf-8"))
             name = data.get("active_collection") or data.get("collection")
             if name:
                 return _validate_collection_name(str(name))
         except (OSError, ValueError):
             pass
-    return _validate_collection_name(COLLECTION_NAME)
+    return _validate_collection_name(p.collection)
 
 
-def set_active_collection(name: str) -> str:
-    """切换活跃 collection；调用方负责在成功后触发 reload_client()。"""
+def set_active_collection(name: str, profile: RagProfile | None = None) -> str:
+    """切换 profile 的活跃 collection；调用方负责成功后触发 reload_client()。"""
+    p = profile or default_profile()
     value = _validate_collection_name(name)
-    ACTIVE_COLLECTION_PATH.parent.mkdir(parents=True, exist_ok=True)
-    ACTIVE_COLLECTION_PATH.write_text(
+    path = p.active_collection_path
+    path.parent.mkdir(parents=True, exist_ok=True)
+    path.write_text(
         json.dumps({"active_collection": value}, ensure_ascii=False, indent=2),
         encoding="utf-8",
     )
     return value
 
 
-def _connection_signature() -> tuple[str, str]:
-    return MILVUS_URI, MILVUS_TOKEN
-
-
-def _get_raw_client() -> MilvusClient:
-    signature = _connection_signature()
+def _get_raw_client(profile: RagProfile | None = None) -> MilvusClient:
+    p = profile or default_profile()
+    signature = (p.milvus_uri, p.milvus_token)
     with _client_lock:
         client = _client_cache.get(signature)
         if client is None:
-            kwargs: dict[str, Any] = {"uri": MILVUS_URI}
-            if MILVUS_TOKEN:
-                kwargs["token"] = MILVUS_TOKEN
+            kwargs: dict[str, Any] = {"uri": p.milvus_uri}
+            if p.milvus_token:
+                kwargs["token"] = p.milvus_token
             client = MilvusClient(**kwargs)
             _client_cache[signature] = client
         return client
 
 
-def reload_client() -> None:
+def reload_client(profile: RagProfile | None = None) -> None:
     """连接配置或 active collection 变化后调用：清连接缓存与检索缓存。"""
     with _client_lock:
-        _client_cache.clear()
+        if profile is None:
+            _client_cache.clear()
+        else:
+            _client_cache.pop((profile.milvus_uri, profile.milvus_token), None)
     try:
         from app.rag.retriever import clear_cache
 
-        clear_cache()
+        clear_cache(profile)
     except Exception:  # 检索模块不可用时仍允许连接重载
         pass
 
 
-def ensure_collection(client: MilvusClient | None = None, collection_name: str | None = None) -> None:
-    name = collection_name or get_active_collection()
-    client = client or _get_raw_client()
+def ensure_collection(
+    client: MilvusClient | None = None,
+    collection_name: str | None = None,
+    profile: RagProfile | None = None,
+) -> None:
+    p = profile or default_profile()
+    name = collection_name or get_active_collection(p)
+    client = client or _get_raw_client(p)
     if client.has_collection(collection_name=name):
         info = client.describe_collection(collection_name=name)
         fields = {field.get("name") for field in info.get("fields", [])}
@@ -144,7 +135,7 @@ def ensure_collection(client: MilvusClient | None = None, collection_name: str |
         enable_analyzer=True,
         analyzer_params={"type": "jieba"},
     )
-    schema.add_field(field_name="dense", datatype=DataType.FLOAT_VECTOR, dim=EMBEDDING_DIM)
+    schema.add_field(field_name="dense", datatype=DataType.FLOAT_VECTOR, dim=p.embedding_dim)
     schema.add_field(field_name="sparse", datatype=DataType.SPARSE_FLOAT_VECTOR)
     schema.add_field(field_name="source", datatype=DataType.VARCHAR, max_length=256)
     schema.add_field(field_name="page", datatype=DataType.INT32)
@@ -171,16 +162,24 @@ def ensure_collection(client: MilvusClient | None = None, collection_name: str |
     )
 
 
-def get_client(collection_name: str | None = None) -> MilvusClient:
-    client = _get_raw_client()
-    ensure_collection(client, collection_name)
+def get_client(
+    collection_name: str | None = None,
+    profile: RagProfile | None = None,
+) -> MilvusClient:
+    p = profile or default_profile()
+    client = _get_raw_client(p)
+    ensure_collection(client, collection_name, p)
     return client
 
 
-def drop_collection(collection_name: str | None = None) -> bool:
+def drop_collection(
+    collection_name: str | None = None,
+    profile: RagProfile | None = None,
+) -> bool:
     """重建时删除目标 collection；返回是否实际删除。"""
-    name = collection_name or get_active_collection()
-    client = _get_raw_client()
+    p = profile or default_profile()
+    name = collection_name or get_active_collection(p)
+    client = _get_raw_client(p)
     if client.has_collection(collection_name=name):
         client.drop_collection(collection_name=name)
         return True
@@ -200,13 +199,15 @@ def upsert_chunks(
     chunks: list[dict],
     vectors: list[list[float]],
     collection_name: str | None = None,
+    profile: RagProfile | None = None,
 ) -> int:
     if not chunks:
         return 0
     if len(chunks) != len(vectors):
         raise ValueError(f"chunks 与 vectors 数量不一致: {len(chunks)} != {len(vectors)}")
-    name = collection_name or get_active_collection()
-    client = get_client(name)
+    p = profile or default_profile()
+    name = collection_name or get_active_collection(p)
+    client = get_client(name, p)
     rows = []
     for chunk, vector in zip(chunks, vectors, strict=True):
         content = str(chunk.get("content", ""))
@@ -226,12 +227,17 @@ def upsert_chunks(
     return int(result.get("upsert_count", len(rows)))
 
 
-def delete_by_ids(ids: list[str], collection_name: str | None = None) -> int:
+def delete_by_ids(
+    ids: list[str],
+    collection_name: str | None = None,
+    profile: RagProfile | None = None,
+) -> int:
     """按主键删除旧向量，避免素材变更后残留；不使用 filter 表达式。"""
     if not ids:
         return 0
-    name = collection_name or get_active_collection()
-    client = get_client(name)
+    p = profile or default_profile()
+    name = collection_name or get_active_collection(p)
+    client = get_client(name, p)
     client.delete(collection_name=name, ids=list(ids))
     client.flush(collection_name=name)
     return len(ids)
@@ -240,28 +246,32 @@ def delete_by_ids(ids: list[str], collection_name: str | None = None) -> int:
 def search(
     query_vector: list[float],
     query_text: str = "",
-    limit: int = TOP_K,
-    candidates: int = CANDIDATE_K,
+    limit: int | None = None,
+    candidates: int | None = None,
     hybrid: bool | None = None,
     collection_name: str | None = None,
+    profile: RagProfile | None = None,
 ) -> list[dict]:
     """dense + BM25 混合召回（RRF 融合）；关闭混合或查询为空时退化为 dense。"""
-    name = collection_name or get_active_collection()
-    client = get_client(name)
+    p = profile or default_profile()
+    top_k = p.top_k if limit is None else limit
+    candidate_k = p.candidate_k if candidates is None else candidates
+    name = collection_name or get_active_collection(p)
+    client = get_client(name, p)
     client.load_collection(collection_name=name)
-    use_hybrid = (HYBRID_ENABLED if hybrid is None else hybrid) and bool(query_text.strip())
+    use_hybrid = (p.hybrid_enabled if hybrid is None else hybrid) and bool(query_text.strip())
     if use_hybrid:
         dense_req = AnnSearchRequest(
-            data=[query_vector], anns_field="dense", param={}, limit=max(candidates, limit)
+            data=[query_vector], anns_field="dense", param={}, limit=max(candidate_k, top_k)
         )
         sparse_req = AnnSearchRequest(
-            data=[query_text], anns_field="sparse", param={}, limit=max(candidates, limit)
+            data=[query_text], anns_field="sparse", param={}, limit=max(candidate_k, top_k)
         )
         results = client.hybrid_search(
             collection_name=name,
             reqs=[dense_req, sparse_req],
-            ranker=RRFRanker(k=RRF_K),
-            limit=limit,
+            ranker=RRFRanker(k=p.rrf_k),
+            limit=top_k,
             output_fields=OUTPUT_FIELDS,
         )
     else:
@@ -269,7 +279,7 @@ def search(
             collection_name=name,
             data=[query_vector],
             anns_field="dense",
-            limit=limit,
+            limit=top_k,
             output_fields=OUTPUT_FIELDS,
         )
     hits = results[0] if results else []
@@ -285,34 +295,37 @@ def search(
     return output
 
 
-def _load_ingest_state() -> dict:
-    if not INGEST_STATE_PATH.exists():
+def _load_ingest_state(profile: RagProfile | None = None) -> dict:
+    path = (profile or default_profile()).state_path
+    if not path.exists():
         return {}
     try:
-        return json.loads(INGEST_STATE_PATH.read_text(encoding="utf-8"))
+        return json.loads(path.read_text(encoding="utf-8"))
     except (OSError, ValueError):
         return {}
 
 
-def get_status() -> dict:
+def get_status(profile: RagProfile | None = None) -> dict:
     """供 /api/v1/rag/status 使用；不触发任何 OCR 或建库。"""
-    active = get_active_collection()
+    p = profile or default_profile()
+    active = get_active_collection(p)
     status: dict[str, Any] = {
+        "rag_id": p.rag_id,
         "collection": active,
-        "configured_collection": COLLECTION_NAME,
+        "configured_collection": p.collection,
         "active_collection": active,
-        "schema_version": SCHEMA_VERSION,
-        "embedding_model": EMBEDDING_MODEL,
-        "hybrid_enabled": HYBRID_ENABLED,
+        "schema_version": p.schema_version,
+        "embedding_model": p.embedding_model,
+        "hybrid_enabled": p.hybrid_enabled,
         "sparse_enabled": False,
-        "rerank_enabled": RERANK_ENABLED,
-        "rerank_model": RERANK_MODEL,
+        "rerank_enabled": p.rerank_enabled,
+        "rerank_model": p.rerank_model,
         "exists": False,
         "count": 0,
         "sources": [],
     }
     try:
-        client = _get_raw_client()
+        client = _get_raw_client(p)
         status["exists"] = client.has_collection(collection_name=active)
         if status["exists"]:
             info = client.describe_collection(collection_name=active)
@@ -326,7 +339,7 @@ def get_status() -> dict:
         status["error"] = str(exc)
         return status
 
-    state = _load_ingest_state()
+    state = _load_ingest_state(p)
     sources = []
     for name, info in (state.get("sources") or {}).items():
         parts = info.get("parts") or {}
@@ -349,7 +362,6 @@ def get_status() -> dict:
 
 
 __all__ = [
-    "ACTIVE_COLLECTION_PATH",
     "delete_by_ids",
     "drop_collection",
     "ensure_collection",

@@ -14,6 +14,7 @@ from fastapi.testclient import TestClient
 
 from app.api.routes import rag as rag_api
 from app.rag import ingest, sources, updater, vectorstore
+from app.rag.config import default_profile
 from app.rag.contracts import DocumentPart, ParsedDocument, SourceSpec
 from app.rag.manifest import load_specs
 from app.rag.updater import (
@@ -41,7 +42,7 @@ class MemoryAdapter:
     def fingerprint(self, spec: SourceSpec) -> str:
         return hashlib.sha256(spec.path.read_bytes()).hexdigest()  # type: ignore[union-attr]
 
-    def parse(self, spec: SourceSpec, *, force: bool = False) -> ParsedDocument:
+    def parse(self, spec: SourceSpec, *, force: bool = False, profile=None) -> ParsedDocument:
         del force
         content = spec.path.read_text(encoding="utf-8")  # type: ignore[union-attr]
         return ParsedDocument(
@@ -151,7 +152,7 @@ class UpdateStrategyTests(TempDirMixin, unittest.TestCase):
         self._patch("app.rag.updater.delete_by_ids", side_effect=self._delete)
         self._patch("app.rag.updater.drop_collection", side_effect=self._drop)
         self._patch("app.rag.updater.ensure_collection", side_effect=self._ensure)
-        self._patch("app.rag.updater.get_active_collection", side_effect=lambda: self.active["name"])
+        self._patch("app.rag.updater.get_active_collection", side_effect=lambda profile=None: self.active["name"])
         self._patch("app.rag.updater.set_active_collection", side_effect=self._set_active)
         self._patch("app.rag.updater.reload_client", side_effect=self._reload)
 
@@ -168,34 +169,34 @@ class UpdateStrategyTests(TempDirMixin, unittest.TestCase):
     def _collection(self, name: str) -> dict[str, dict]:
         return self.collections.setdefault(name, {})
 
-    def _upsert(self, chunks, vectors, collection_name=None) -> int:
+    def _upsert(self, chunks, vectors, collection_name=None, profile=None) -> int:
         name = collection_name or self.active["name"]
         rows = self._collection(name)
         for chunk in chunks:
             rows[updater.make_chunk_id(chunk)] = chunk
         return len(chunks)
 
-    def _delete(self, ids, collection_name=None) -> int:
+    def _delete(self, ids, collection_name=None, profile=None) -> int:
         name = collection_name or self.active["name"]
         rows = self._collection(name)
         for chunk_id in ids:
             rows.pop(chunk_id, None)
         return len(ids)
 
-    def _drop(self, collection_name=None) -> bool:
+    def _drop(self, collection_name=None, profile=None) -> bool:
         name = collection_name or self.active["name"]
         existed = name in self.collections
         self.collections[name] = {}
         return existed
 
-    def _ensure(self, client=None, collection_name=None) -> None:
+    def _ensure(self, client=None, collection_name=None, profile=None) -> None:
         self._collection(collection_name or self.active["name"])
 
-    def _set_active(self, name: str) -> str:
+    def _set_active(self, name: str, profile=None) -> str:
         self.active["name"] = name
         return name
 
-    def _reload(self) -> None:
+    def _reload(self, profile=None) -> None:
         self.reloads += 1
 
     def _service(self) -> RagUpdateService:
@@ -290,21 +291,27 @@ class IngestCliTests(TempDirMixin, unittest.TestCase):
 
 class VectorstoreSwitchTests(TempDirMixin, unittest.TestCase):
     def test_active_collection_round_trip(self):
+        from app.rag.config import RagProfile
+
+        profile = default_profile()
         path = self.make_temp_dir() / "active.json"
-        with mock.patch.object(vectorstore, "ACTIVE_COLLECTION_PATH", path):
-            vectorstore.set_active_collection("genshin_lore_v3")
-            self.assertEqual(vectorstore.get_active_collection(), "genshin_lore_v3")
-            vectorstore.set_active_collection("genshin_lore")
-            self.assertEqual(vectorstore.get_active_collection(), "genshin_lore")
+        with mock.patch.object(
+            RagProfile,
+            "active_collection_path",
+            new_callable=mock.PropertyMock,
+            return_value=path,
+        ):
+            vectorstore.set_active_collection("genshin_lore_v3", profile)
+            self.assertEqual(vectorstore.get_active_collection(profile), "genshin_lore_v3")
+            vectorstore.set_active_collection("genshin_lore", profile)
+            self.assertEqual(vectorstore.get_active_collection(profile), "genshin_lore")
 
     def test_reload_clears_client_cache_and_retrieval_cache(self):
         vectorstore._client_cache["sig"] = object()  # type: ignore[assignment]
-        with mock.patch(
-            "app.rag.retriever.clear_cache"
-        ) as clear_cache:
+        with mock.patch("app.rag.retriever.clear_cache") as clear_cache:
             vectorstore.reload_client()
         self.assertEqual(vectorstore._client_cache, {})
-        clear_cache.assert_called_once()
+        clear_cache.assert_called_once_with(None)
 
 
 class RagRouteTests(TempDirMixin, unittest.TestCase):
@@ -312,19 +319,26 @@ class RagRouteTests(TempDirMixin, unittest.TestCase):
         app = FastAPI()
         app.include_router(rag_api.router, prefix="/api/v1")
         client = TestClient(app)
-        with mock.patch.object(rag_api, "ONLINE_UPDATE_ENABLED", False):
+        with mock.patch.object(
+            rag_api, "default_profile", return_value=default_profile()
+        ):
             response = client.post("/api/v1/rag/update", json={"mode": "incremental"})
         self.assertEqual(response.status_code, 404)
 
     def test_admin_requires_whitelisted_account(self):
+        from dataclasses import replace
+
         request = SimpleNamespace(
             state=SimpleNamespace(user_id="u1", account={"id": "u1"})
         )
-        with mock.patch.object(rag_api, "ONLINE_UPDATE_ENABLED", True), mock.patch.object(
-            rag_api, "ONLINE_UPDATE_USERS", {"u2"}
-        ):
+        profile = replace(
+            default_profile(),
+            online_update_enabled=True,
+            online_update_users=frozenset({"u2"}),
+        )
+        with mock.patch.object(rag_api, "_resolve_profile", return_value=profile):
             with self.assertRaises(HTTPException) as raised:
-                rag_api.require_rag_admin(request)  # type: ignore[arg-type]
+                rag_api.require_rag_admin_for("genshin", request)  # type: ignore[arg-type]
         self.assertEqual(raised.exception.status_code, 403)
 
     def test_update_route_delegates_to_shared_service(self):
@@ -337,7 +351,7 @@ class RagRouteTests(TempDirMixin, unittest.TestCase):
         service.update.return_value = UpdateResult(
             mode="incremental", total=1, added=1, collection="genshin_lore"
         )
-        with mock.patch.object(rag_api, "ONLINE_UPDATE_ENABLED", True), mock.patch.object(
+        with mock.patch.object(
             rag_api, "build_update_service", return_value=service
         ):
             response = client.post(

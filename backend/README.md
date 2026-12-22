@@ -28,7 +28,8 @@ backend/
 │   │   │   ├── models/           # 模型工厂 + map_request_params() 供应商适配单点
 │   │   │   ├── prompts/          # base.md / general.md / chef.md / genshin.md + 加载器
 │   │   │   └── citations.py      # 来源引用编号（attach_refs）
-│   │   ├── domains/              # 领域资产（非入口、非编排）：chef/（图片）、genshin/{config,rag}
+│   │   ├── rag/                  # RAG 基础能力：profile 注册 / 素材适配器 / 全量增量策略 / 向量库 / 工具工厂
+│   │   ├── domains/              # 领域资产（非入口、非编排）：chef/（图片）、genshin/{config,rag/tool,rag/evaluate}
 │   │   └── infrastructure/       # 外部 SDK 适配：bailian（额度查询与模型选择）
 │   └── data/                     # 运行时数据（不提交）：sessions.db、accounts.db、genshin_lore/、legacy/
 ├── tutorials/                    # 课程 notebook（不要批量执行或格式化）
@@ -37,7 +38,7 @@ backend/
 │   ├── refresh_bailian_token.py  # 独立刷新百炼 CLI OAuth/Console Token（与业务解耦）
 │   ├── migrate_unify.py          # 一次性迁移：旧双库 → 统一 sessions.db
 │   └── migrate_user_scope.py     # 一次性迁移：checkpoint 键 → 「用户 + 会话」复合键（默认 dry-run）
-├── tests/                        # 标准库 unittest 测试（168 个用例）
+├── tests/                        # 标准库 unittest 测试（181 个用例）
 ├── pyproject.toml                # 依赖（uv 管理，packages.find.include = ["app*"]；含 ruff/mypy 配置与 dev 分组）
 └── .env                          # 密钥与模型名（不提交）
 ```
@@ -133,8 +134,14 @@ backend/
 | `RAG_RERANK_*` | 见 `config.py` | 重排模型、端点、开关与超时 |
 | `RAG_RETRIEVAL_CACHE_ENABLED` / `RAG_RETRIEVAL_CACHE_TTL` / `RAG_RETRIEVAL_CACHE_MAXSIZE` | `true` / `1800` / `256` | 检索 hit 进程内缓存 |
 | `RAG_PDF_PART_PAGES` / `RAG_PDF_PART_BYTES` | `200` / `209715200` | PDF 离线入库分卷上限（本地预处理，非 MinerU API 参数） |
+| `RAG_PROFILES` | `genshin` | 逗号分隔的知识库实例；每个实例由一份 `RagProfile` 声明 |
+| `RAG_<ID>_ASSETS_DIR` / `RAG_<ID>_DB_DIR` | 按 id 推导 | 实例专属素材目录与数据目录（`active_collection.json` 按实例隔离） |
+| `RAG_<ID>_COLLECTION` / `RAG_<ID>_MILVUS_URI` / `RAG_<ID>_MILVUS_TOKEN` | 按 id 推导 | 实例专属 collection 与向量库连接 |
+| `RAG_<ID>_RAG_SCHEMA_VERSION` / `RAG_<ID>_RAG_SPLITTER_VERSION` | `2` / `2` | 实例专属索引版本；变更需 `--mode full` |
+| `RAG_<ID>_ONLINE_UPDATE` / `RAG_<ID>_UPDATE_USERS` | `false` / 空 | 实例专属在线维护开关与账号白名单 |
+| `RAG_<ID>_ADAPTER_MODULES` / `RAG_<ID>_VISION_MODEL` | 空 | 实例专属外部适配器模块与视觉模型 |
 
-### 考据专用配置（`GENSHIN_*`）
+### 考据专用配置（`GENSHIN_*`，映射到 `genshin` profile）
 
 | 变量 | 默认 | 用途 |
 | --- | --- | --- |
@@ -154,14 +161,14 @@ backend/
 
 ## 测试
 
-- `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`：共 **168** 个用例，覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据、会话隔离与搜索转义、会话摘要/消息带 agent 维度、检索缓存与来源结构、模型列表缓存、RAG manifest/适配器/全量增量策略/在线维护接口等（底座测试常驻）。
+- `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`：共 **181** 个用例，覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据、会话隔离与搜索转义、会话摘要/消息带 agent 维度、检索缓存与来源结构、模型列表缓存、RAG manifest/适配器/全量增量策略/在线维护接口等（底座测试常驻）。
 - `tests/test_user_scope.py`：用户维度隔离与安全边界——复合键编解码、限流器语义、请求参数校验、CORS 通配符禁凭证、SDK 超时判定、**checkpoint 跨用户不可见**、`backfill` 只看自己前缀、checkpoint 键改写。
 - `tests/test_chat_routes.py`：对话路由与编排层——**用户消息确实落库**（P0-1 回归）、空消息 422、非法 thread_id/模型名 422、会话跨用户隔离、删除会话。
 - 导入检查：`PYTHONPATH=src uv run python -c "from app.main import app; print(app.title)"`
 - 能力装配检查：`PYTHONPATH=src uv run python -c "from app.agent.tools import BUILTIN_TOOLS; from app.agent.middleware import base_middleware; print([t.name for t in BUILTIN_TOOLS], len(base_middleware()))"`
 - 静态检查：`uv run ruff check .` 与 `uv run mypy`（均已纳入 `.github/workflows/ci.yml`）。
 - 接口冒烟：启动 8001 后访问 `/api/v1/identity`、`/api/v1/chat/sessions`，确认跨用户读取 `/api/v1/chat/messages` 返回 404；`/api/v1/rag/status` 含 `cache` 统计，`/api/v1/images` 可用。
-- `tests/test_rag_decoupled.py` 覆盖 manifest、适配器注册表、增量/全量策略、热切换与在线接口闸门；真实 MinerU/OCR 与 Milvus 读写仍属离线链路，靠人工验证。
+- `tests/test_rag_decoupled.py` 覆盖 manifest、适配器注册表、增量/全量策略、热切换与在线接口闸门；`tests/test_rag_profiles.py` 覆盖多实例 profile 环境变量映射、活跃 collection/检索缓存隔离、工具工厂与按 `rag_id` 路由；真实 MinerU/OCR 与 Milvus 读写仍属离线链路，靠人工验证。
 
 说明：`GET /api/v1/models` 依赖百炼外部额度接口，耗时约 4~5 秒；后续请求命中 TTL 缓存，手动刷新传 `refresh=1`，查询失败时返回最近一次成功结果。
 

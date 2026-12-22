@@ -10,6 +10,8 @@ from dataclasses import dataclass, field
 from pathlib import Path
 from typing import Any, Protocol, runtime_checkable
 
+from app.rag.config import RagProfile
+
 
 @dataclass(frozen=True)
 class SourceSpec:
@@ -55,7 +57,13 @@ class SourceAdapter(Protocol):
 
     def fingerprint(self, spec: SourceSpec) -> str: ...
 
-    def parse(self, spec: SourceSpec, *, force: bool = False) -> ParsedDocument: ...
+    def parse(
+        self,
+        spec: SourceSpec,
+        *,
+        force: bool = False,
+        profile: RagProfile | None = None,
+    ) -> ParsedDocument: ...
 
 
 @dataclass
@@ -75,6 +83,7 @@ class UpdateResult:
     notes: list[str] = field(default_factory=list)
     dry_run: bool = False
     collection: str = ""
+    rag_id: str = ""
 
 
 @runtime_checkable
@@ -92,6 +101,7 @@ class UpdateStrategy(Protocol):
         target_collection: str | None = None,
         part_keys: set[str] | None = None,
         only_ids: set[str] | None = None,
+        activate: bool = True,
     ) -> UpdateResult: ...
 
 

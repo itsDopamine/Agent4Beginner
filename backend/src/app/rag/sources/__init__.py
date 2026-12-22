@@ -1,7 +1,7 @@
 """素材适配器注册表。
 
 新增素材格式只需实现 SourceAdapter 协议并注册到这里，入库策略不感知具体格式。
-外部模块可通过 ``GENSHIN_RAG_ADAPTER_MODULES`` 注入：模块暴露 ADAPTERS 列表，
+外部模块可通过 profile 的 ``*_ADAPTER_MODULES`` 注入：模块暴露 ADAPTERS 列表，
 或提供 register(register_fn) 函数。
 """
 
@@ -11,7 +11,7 @@ import importlib
 from collections.abc import Iterable
 
 from app.core.logging import logger
-from app.domains.genshin.config import ADAPTER_MODULES
+from app.rag.config import default_profile
 from app.rag.contracts import SourceAdapter
 
 from .image import ImageAdapter
@@ -51,7 +51,7 @@ def register_builtin() -> None:
 
 def load_external(modules: Iterable[str] | None = None) -> None:
     """按需加载外部适配器模块；模块不存在或声明非法时直接报错，避免静默失效。"""
-    for module_name in modules if modules is not None else ADAPTER_MODULES:
+    for module_name in modules if modules is not None else default_profile().adapter_modules:
         module = importlib.import_module(module_name)
         adapters = getattr(module, "ADAPTERS", None)
         if adapters:

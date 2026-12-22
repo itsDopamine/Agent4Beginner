@@ -11,9 +11,9 @@ from collections import OrderedDict
 
 from langchain_text_splitters import MarkdownHeaderTextSplitter, RecursiveCharacterTextSplitter
 
-from app.core.config import _env_positive_int
+from app.rag.config import default_profile
 
-SPLITTER_VERSION = _env_positive_int("GENSHIN_RAG_SPLITTER_VERSION", default=2)
+SPLITTER_VERSION = default_profile().splitter_version
 
 HEADERS = [
     ("#", "h1"),

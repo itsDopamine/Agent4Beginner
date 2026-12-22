@@ -7,11 +7,12 @@ from collections.abc import Callable
 from pathlib import Path
 
 from app.rag import loaders
+from app.rag.config import RagProfile
 from app.rag.contracts import DocumentPart, ParsedDocument, SourceSpec
 
 
 class BaseAdapter:
-    """默认按文件内容 SHA-256 做指纹，并复用既有解析缓存目录。"""
+    """默认按文件内容 SHA-256 做指纹，并复用 profile 的解析缓存目录。"""
 
     kind: str = ""
     suffixes: frozenset[str] = frozenset()
@@ -25,14 +26,20 @@ class BaseAdapter:
             return hashlib.sha256(spec.id.encode("utf-8")).hexdigest()
         return loaders.file_sha256(spec.path)
 
-    def cache_key(self, spec: SourceSpec, part_key: str, doc_type: str) -> str:
+    def cache_key(
+        self,
+        spec: SourceSpec,
+        part_key: str,
+        doc_type: str,
+        profile: RagProfile | None = None,
+    ) -> str:
         digest = self.fingerprint(spec)
         # PDF/图片沿用原缓存键，保证既有解析缓存与本次改造无缝复用。
         if self.kind not in ("pdf", "image"):
             digest = hashlib.sha256(
                 f"{digest}:{self.kind}:{self.adapter_version}".encode()
             ).hexdigest()
-        return loaders.parse_cache_key(digest, part_key, doc_type)
+        return loaders.parse_cache_key(digest, part_key, doc_type, profile)
 
     def cached_text(
         self,
@@ -42,19 +49,26 @@ class BaseAdapter:
         *,
         force: bool,
         parse_fn: Callable[[], str],
+        profile: RagProfile | None = None,
     ) -> str:
-        key = self.cache_key(spec, part_key, doc_type)
+        key = self.cache_key(spec, part_key, doc_type, profile)
         if not force:
-            cached = loaders.load_cache(key)
+            cached = loaders.load_cache(key, profile)
             if cached is not None and loaders.is_valid_parse(cached, doc_type):
                 return cached
         text = loaders.clean_text(parse_fn())
         if not loaders.is_valid_parse(text, doc_type):
             raise ValueError(f"解析结果无效：{spec.id} / {part_key}（{doc_type}）")
-        loaders.save_cache(key, text)
+        loaders.save_cache(key, text, profile)
         return text
 
-    def parse(self, spec: SourceSpec, *, force: bool = False) -> ParsedDocument:
+    def parse(
+        self,
+        spec: SourceSpec,
+        *,
+        force: bool = False,
+        profile: RagProfile | None = None,
+    ) -> ParsedDocument:
         raise NotImplementedError
 
     def part(

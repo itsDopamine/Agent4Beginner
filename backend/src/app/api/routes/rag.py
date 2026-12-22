@@ -17,13 +17,13 @@ from fastapi import APIRouter, Depends, HTTPException, Request
 from app.api.deps import get_user_id
 from app.core.schemas import RagUpdateRequest
 from app.domains.genshin.config import ONLINE_UPDATE_ENABLED, ONLINE_UPDATE_USERS
-from app.rag.retriever import get_cache_stats
-from app.rag.updater import (
+from app.domains.genshin.rag.retriever import get_cache_stats
+from app.domains.genshin.rag.updater import (
     RagUpdateService,
     RebuildRequired,
     UpdateFailed,
 )
-from app.rag.vectorstore import get_status, reload_client
+from app.domains.genshin.rag.vectorstore import get_status, reload_client
 
 router = APIRouter()
 _update_lock = threading.Lock()

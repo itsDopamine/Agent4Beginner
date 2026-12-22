@@ -11,17 +11,23 @@ import os
 import httpx
 
 from app.core.logging import logger
-from app.domains.genshin.config import RERANK_MODEL, RERANK_TIMEOUT, RERANK_URL
+from app.rag.config import RagProfile, default_profile
 
 # 共享的 HTTP 客户端：每次检索都可能触发一次重排，复用连接池省掉重复握手。
-_http_client = httpx.Client(timeout=RERANK_TIMEOUT)
+_http_client = httpx.Client()
 
 
-def rerank(query: str, hits: list[dict], top_k: int) -> list[dict] | None:
+def rerank(
+    query: str,
+    hits: list[dict],
+    top_k: int,
+    profile: RagProfile | None = None,
+) -> list[dict] | None:
     """按相关度重排候选块；失败时返回 None。"""
     if not hits:
         return []
-    if not RERANK_URL:
+    p = profile or default_profile()
+    if not p.rerank_enabled or not p.rerank_url:
         logger.warning("未配置重排接口地址，跳过重排")
         return None
     api_key = os.getenv("DASHSCOPE_API_KEY")
@@ -30,7 +36,7 @@ def rerank(query: str, hits: list[dict], top_k: int) -> list[dict] | None:
         return None
 
     payload = {
-        "model": RERANK_MODEL,
+        "model": p.rerank_model,
         "query": query,
         "documents": [str(hit.get("content", ""))[:4000] for hit in hits],
         "top_n": top_k,
@@ -38,13 +44,13 @@ def rerank(query: str, hits: list[dict], top_k: int) -> list[dict] | None:
     }
     try:
         response = _http_client.post(
-            RERANK_URL,
+            p.rerank_url,
             headers={
                 "Authorization": f"Bearer {api_key}",
                 "Content-Type": "application/json",
             },
             json=payload,
-            timeout=RERANK_TIMEOUT,
+            timeout=p.rerank_timeout,
         )
         response.raise_for_status()
         data = response.json()
