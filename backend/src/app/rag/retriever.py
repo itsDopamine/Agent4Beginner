@@ -26,9 +26,9 @@ from app.domains.genshin.config import (
     SCHEMA_VERSION,
     TOP_K,
 )
-from app.domains.genshin.rag.embeddings import get_embeddings
-from app.domains.genshin.rag.rerank import rerank
-from app.domains.genshin.rag.vectorstore import get_active_collection, search
+from app.rag.embeddings import get_embeddings
+from app.rag.rerank import rerank
+from app.rag.vectorstore import get_active_collection, search
 
 LOCATION_LABELS = {"table": "表格图", "graph": "人物关系图"}
 SOURCE_SNIPPET_CHARS = 160
@@ -43,8 +43,9 @@ def _cache_active() -> bool:
 
 def _index_version() -> str:
     """由入库状态文件与 schema/切块版本派生的索引版本，入库后缓存键自动失效。"""
+    splitter_version: int | str
     try:
-        from app.domains.genshin.rag.splitters import SPLITTER_VERSION
+        from app.rag.splitters import SPLITTER_VERSION
 
         splitter_version = SPLITTER_VERSION
     except Exception:

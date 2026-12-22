@@ -13,8 +13,8 @@ from pathlib import Path
 from typing import Any
 
 from app.domains.genshin.config import ASSETS_DIR, MANIFEST_PATH, PROJECT_ROOT
-from app.domains.genshin.rag.contracts import SourceSpec
-from app.domains.genshin.rag.sources import (
+from app.rag.contracts import SourceSpec
+from app.rag.sources import (
     get_adapter,
     kind_for_suffix,
     load_external,

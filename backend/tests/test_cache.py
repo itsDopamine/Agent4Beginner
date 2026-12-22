@@ -104,7 +104,7 @@ class _Emb:
 
 class RetrievalCacheTests(unittest.TestCase):
     def setUp(self):
-        import app.domains.genshin.rag.retriever as rt
+        import app.rag.retriever as rt
 
         self.rt = rt
         self.clock = FakeClock()
@@ -240,7 +240,7 @@ class RetrievalCacheTests(unittest.TestCase):
 
 class RetrieveContextTests(unittest.TestCase):
     def setUp(self):
-        import app.domains.genshin.rag.retriever as rt
+        import app.rag.retriever as rt
 
         self.rt = rt
         self.patch = mock.patch.object(rt, "get_hits")

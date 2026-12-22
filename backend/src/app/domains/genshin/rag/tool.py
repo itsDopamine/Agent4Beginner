@@ -14,7 +14,7 @@ from langchain_core.tools import tool
 
 from app.core import config as app_config
 from app.core.text import clip_tool_output
-from app.domains.genshin.rag.retriever import retrieve_context
+from app.rag.retriever import retrieve_context
 
 
 @tool(

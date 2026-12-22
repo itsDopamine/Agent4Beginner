@@ -26,8 +26,8 @@ PARSE_OCR_MODE = os.getenv("MINERU_PARSE_OCR_MODE") or "ocr"
 
 PARSER_VERSION = 2
 
-PDF_SUFFIXES = {".pdf"}
-IMAGE_SUFFIXES = {".png", ".jpg", ".jpeg", ".webp"}
+PDF_SUFFIXES = frozenset({".pdf"})
+IMAGE_SUFFIXES = frozenset({".png", ".jpg", ".jpeg", ".webp"})
 
 _IMAGE_PLACEHOLDER = re.compile(r"!\[[^\]]*\]\([^)]*\)")
 _TABLE_SEPARATOR = re.compile(r"^\|?\s*:?-{2,}:?\s*(\|\s*:?-{2,}:?\s*)*\|?$")

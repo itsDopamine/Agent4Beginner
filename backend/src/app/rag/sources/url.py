@@ -8,9 +8,9 @@ from urllib.parse import urlsplit
 
 import httpx
 
-from app.domains.genshin.rag import loaders
-from app.domains.genshin.rag.contracts import ParsedDocument, SourceSpec
-from app.domains.genshin.rag.sources.base import BaseAdapter
+from app.rag import loaders
+from app.rag.contracts import ParsedDocument, SourceSpec
+from app.rag.sources.base import BaseAdapter
 
 MAX_HTML_BYTES = 2 * 1024 * 1024
 _URL_TIMEOUT = 15.0

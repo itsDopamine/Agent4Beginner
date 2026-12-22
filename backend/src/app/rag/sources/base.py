@@ -6,8 +6,8 @@ import hashlib
 from collections.abc import Callable
 from pathlib import Path
 
-from app.domains.genshin.rag import loaders
-from app.domains.genshin.rag.contracts import DocumentPart, ParsedDocument, SourceSpec
+from app.rag import loaders
+from app.rag.contracts import DocumentPart, ParsedDocument, SourceSpec
 
 
 class BaseAdapter:

@@ -20,16 +20,16 @@ from app.domains.genshin.config import (
     INGEST_STATE_PATH,
     SCHEMA_VERSION,
 )
-from app.domains.genshin.rag import loaders, splitters
-from app.domains.genshin.rag.contracts import (
+from app.rag import loaders, splitters
+from app.rag.contracts import (
     ParsedDocument,
     SourceSpec,
     UpdateResult,
 )
-from app.domains.genshin.rag.embeddings import get_embeddings
-from app.domains.genshin.rag.manifest import load_specs
-from app.domains.genshin.rag.sources import get_adapter
-from app.domains.genshin.rag.vectorstore import (
+from app.rag.embeddings import get_embeddings
+from app.rag.manifest import load_specs
+from app.rag.sources import get_adapter
+from app.rag.vectorstore import (
     delete_by_ids,
     drop_collection,
     ensure_collection,

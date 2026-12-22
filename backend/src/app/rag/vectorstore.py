@@ -2,7 +2,7 @@
 
 schema 同时包含 dense（稠密向量）与 BM25 Function 生成的 sparse（稀疏向量），
 检索走 dense + BM25 混合召回 + RRF 融合。Milvus Lite 3.x 已支持 BM25 Function
-与 hybrid_search；建库与查询共用 app.domains.genshin.rag.embeddings。
+与 hybrid_search；建库与查询共用 app.rag.embeddings。
 
 连接按 (MILVUS_URI, MILVUS_TOKEN) 签名缓存，reload_client() 可清缓存并重连；
 active_collection 存在工程内 JSON 指针中，全量更新写入新 collection 后切换指针。
@@ -114,7 +114,7 @@ def reload_client() -> None:
     with _client_lock:
         _client_cache.clear()
     try:
-        from app.domains.genshin.rag.retriever import clear_cache
+        from app.rag.retriever import clear_cache
 
         clear_cache()
     except Exception:  # 检索模块不可用时仍允许连接重载

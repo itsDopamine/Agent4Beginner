@@ -2,9 +2,11 @@
 
 from __future__ import annotations
 
-from app.domains.genshin.rag import loaders
-from app.domains.genshin.rag.contracts import ParsedDocument, SourceSpec
-from app.domains.genshin.rag.sources.base import BaseAdapter, require_path
+from functools import partial
+
+from app.rag import loaders
+from app.rag.contracts import ParsedDocument, SourceSpec
+from app.rag.sources.base import BaseAdapter, require_path
 
 
 class PdfAdapter(BaseAdapter):
@@ -24,7 +26,7 @@ class PdfAdapter(BaseAdapter):
                 part_key,
                 "pdf",
                 force=force,
-                parse_fn=lambda s=start, e=end: loaders.load_pdf_part(path, s, e),
+                parse_fn=partial(loaders.load_pdf_part, path, start, end),
             )
             parts.append(
                 self.part(

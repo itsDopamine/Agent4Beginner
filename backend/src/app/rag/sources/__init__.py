@@ -12,7 +12,7 @@ from collections.abc import Iterable
 
 from app.core.logging import logger
 from app.domains.genshin.config import ADAPTER_MODULES
-from app.domains.genshin.rag.contracts import SourceAdapter
+from app.rag.contracts import SourceAdapter
 
 from .image import ImageAdapter
 from .ooxml import DocxAdapter, PptxAdapter, XlsxAdapter

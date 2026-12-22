@@ -2,8 +2,8 @@
 
 评估集按素材与问题类型分组，输出整体与分类指标，便于定位弱项：
 
-    uv run python -m app.domains.genshin.rag.evaluate
-    uv run python -m app.domains.genshin.rag.evaluate --top-k 6 --out ../idoc/tmp/eval_report.json
+    uv run python -m app.rag.evaluate
+    uv run python -m app.rag.evaluate --top-k 6 --out ../idoc/tmp/eval_report.json
 """
 
 from __future__ import annotations
@@ -14,7 +14,7 @@ from pathlib import Path
 
 from app.core.logging import setup_logging
 from app.domains.genshin.config import TOP_K
-from app.domains.genshin.rag.retriever import get_hits
+from app.rag.retriever import get_hits
 
 # 评估集：query + 期望命中关键词（任一命中即算相关）+ 类型/来源过滤 + 分类
 CASES: list[dict] = [

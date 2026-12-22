@@ -13,10 +13,10 @@ from fastapi import FastAPI, HTTPException
 from fastapi.testclient import TestClient
 
 from app.api.routes import rag as rag_api
-from app.domains.genshin.rag import ingest, sources, updater, vectorstore
-from app.domains.genshin.rag.contracts import DocumentPart, ParsedDocument, SourceSpec
-from app.domains.genshin.rag.manifest import load_specs
-from app.domains.genshin.rag.updater import (
+from app.rag import ingest, sources, updater, vectorstore
+from app.rag.contracts import DocumentPart, ParsedDocument, SourceSpec
+from app.rag.manifest import load_specs
+from app.rag.updater import (
     RagUpdateService,
     RebuildRequired,
     UpdateResult,
@@ -145,15 +145,15 @@ class UpdateStrategyTests(TempDirMixin, unittest.TestCase):
         self.addCleanup(self._restore_registry, original)
         sources.register(MemoryAdapter())
 
-        self._patch("app.domains.genshin.rag.updater.load_specs", side_effect=lambda *a, **k: list(self.current_specs))
-        self._patch("app.domains.genshin.rag.updater.get_embeddings", return_value=FakeEmbeddings())
-        self._patch("app.domains.genshin.rag.updater.upsert_chunks", side_effect=self._upsert)
-        self._patch("app.domains.genshin.rag.updater.delete_by_ids", side_effect=self._delete)
-        self._patch("app.domains.genshin.rag.updater.drop_collection", side_effect=self._drop)
-        self._patch("app.domains.genshin.rag.updater.ensure_collection", side_effect=self._ensure)
-        self._patch("app.domains.genshin.rag.updater.get_active_collection", side_effect=lambda: self.active["name"])
-        self._patch("app.domains.genshin.rag.updater.set_active_collection", side_effect=self._set_active)
-        self._patch("app.domains.genshin.rag.updater.reload_client", side_effect=self._reload)
+        self._patch("app.rag.updater.load_specs", side_effect=lambda *a, **k: list(self.current_specs))
+        self._patch("app.rag.updater.get_embeddings", return_value=FakeEmbeddings())
+        self._patch("app.rag.updater.upsert_chunks", side_effect=self._upsert)
+        self._patch("app.rag.updater.delete_by_ids", side_effect=self._delete)
+        self._patch("app.rag.updater.drop_collection", side_effect=self._drop)
+        self._patch("app.rag.updater.ensure_collection", side_effect=self._ensure)
+        self._patch("app.rag.updater.get_active_collection", side_effect=lambda: self.active["name"])
+        self._patch("app.rag.updater.set_active_collection", side_effect=self._set_active)
+        self._patch("app.rag.updater.reload_client", side_effect=self._reload)
 
     @staticmethod
     def _restore_registry(original: dict) -> None:
@@ -300,7 +300,7 @@ class VectorstoreSwitchTests(TempDirMixin, unittest.TestCase):
     def test_reload_clears_client_cache_and_retrieval_cache(self):
         vectorstore._client_cache["sig"] = object()  # type: ignore[assignment]
         with mock.patch(
-            "app.domains.genshin.rag.retriever.clear_cache"
+            "app.rag.retriever.clear_cache"
         ) as clear_cache:
             vectorstore.reload_client()
         self.assertEqual(vectorstore._client_cache, {})

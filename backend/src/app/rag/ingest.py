@@ -1,9 +1,9 @@
 """离线入库 CLI（解耦后的薄封装）。
 
-    uv run python -m app.domains.genshin.rag.ingest --dry-run
-    uv run python -m app.domains.genshin.rag.ingest --mode incremental
-    uv run python -m app.domains.genshin.rag.ingest --mode full --collection genshin_lore_v2
-    uv run python -m app.domains.genshin.rag.ingest --assets-dir F:/lore/assets --mode full
+    uv run python -m app.rag.ingest --dry-run
+    uv run python -m app.rag.ingest --mode incremental
+    uv run python -m app.rag.ingest --mode full --collection genshin_lore_v2
+    uv run python -m app.rag.ingest --assets-dir F:/lore/assets --mode full
 
 素材来源由 manifest.json 或素材目录自动发现，具体格式由 SourceAdapter 处理；
 本脚本只负责参数解析、旧参数兼容和调度 RagUpdateService。服务启动不执行本脚本。
@@ -14,7 +14,7 @@ from __future__ import annotations
 import argparse
 
 from app.core.logging import logger, setup_logging
-from app.domains.genshin.rag.updater import (
+from app.rag.updater import (
     RagUpdateService,
     RebuildRequired,
     UpdateFailed,

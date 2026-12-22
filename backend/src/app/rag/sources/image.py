@@ -2,9 +2,9 @@
 
 from __future__ import annotations
 
-from app.domains.genshin.rag import loaders
-from app.domains.genshin.rag.contracts import ParsedDocument, SourceSpec
-from app.domains.genshin.rag.sources.base import BaseAdapter, require_path
+from app.rag import loaders
+from app.rag.contracts import ParsedDocument, SourceSpec
+from app.rag.sources.base import BaseAdapter, require_path
 
 
 class ImageAdapter(BaseAdapter):
