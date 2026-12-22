@@ -280,3 +280,15 @@ curl --noproxy '*' http://127.0.0.1:8002/api/v1/chat/messages?thread_id=smoke
 3. **全量入库**：是否本轮直接跑完 919 页（按官方上限拆 5 卷 + 3 张图，在每日 1000 页高优先级额度内），还是先完成代码与第 1 卷验证，再安排全量窗口。
 4. **评估脚本**：是否纳入本轮（Phase 4），以及评估集问题数量与覆盖主题。
 5. **提交节奏**：是否按 Phase 逐个确认提交（提交信息形如 `feat: ...` / `fix: ...`），旧 collection 与旧派生数据是否可在验证通过后清理。
+
+## 8. Phase 5：解耦与前瞻扩展（2026-12-22）
+
+针对「离线素材随时更改」及后续扩展需求，在不迁移既有 `genshin_lore` 数据与 `ingest_state.json` v2 的前提下完成解耦：
+
+1. **声明与路径解耦**：`manifest.json` 声明素材来源（支持本地文件与网页 URL），`GENSHIN_ASSETS_DIR` / `GENSHIN_DB_DIR` / `GENSHIN_RAG_MANIFEST` 覆盖默认路径；无 manifest 时递归扫描素材目录并按后缀自动路由。`SCHEMA_VERSION` / `SPLITTER_VERSION` 支持环境变量覆盖，不再必须改代码常量。
+2. **多格式可插拔**：`SourceAdapter` 协议 + 注册表统一产出 `ParsedDocument`。内置 PDF（MinerU 分卷）、图片（表格图/关系图）、txt/md、Word（.docx）、PPT（.pptx）、Excel（.xlsx）、网页 URL；Office 与网页解析用标准库 `zipfile`/`xml.etree`/`html.parser`，零新增运行时依赖。新格式 = 新增适配器文件 + 注册一行（或外部模块经 `GENSHIN_RAG_ADAPTER_MODULES` 注入），切分器对未知 `doc_type` 自动走通用 Markdown/递归切分。
+3. **全量/增量独立可切换**：`--mode incremental|full`（HTTP `mode` 同名字段）。增量依赖指纹与 `ingest_state.json` 逐源比对，缓存命中即跳过外部解析，删除消失源的旧向量；全量不读旧状态、清空 collection 后重建，可 `--force` 忽略解析缓存。两条策略代码路径独立，互不影响。
+4. **在线更新预留**：`/api/v1/rag/update`、`/api/v1/rag/reload` 默认关闭，开启后复用同一 `RagUpdateService`；前端设置页提供受 `NEXT_PUBLIC_RAG_ONLINE_UPDATE` 控制的维护入口。在线服务支持连接重载与缓存失效，离线重建后无需重启即可切换到新库。
+5. **兼容与验证**：旧 CLI 参数（`--parts`、`--images`、`--force`、`--rebuild`、`--dry-run`）保留映射；`ingest_state.json` v2 结构不变；新增单测覆盖 manifest、适配器扩展、全量/增量策略、reload 与接口开关。
+
+补充（热切换与版本提示）：全量更新支持 `--collection <name>` 写入新 collection 并在成功后切换 `active_collection`（蓝绿切换），在线服务通过 `POST /api/v1/rag/reload` 或连接签名变化自动重连并清空检索缓存；版本不符时 `_load_state()` 明确提示 `--mode full` 重建，不再静默清空状态。

@@ -122,3 +122,22 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 3. `frontend/src/config/agents.ts`：`AGENTS` 加一个 key、`AGENT_ORDER` 加值。
 4. 本文：第 3 节表格加一行、第 4 节记录变更理由。
 5. 若新增基础工具/中间件：实现放 `app/agent/tools/` 或 `app/agent/middleware/`，在 `app/agent/tools/__init__.py` 的 `BUILTIN_TOOLS` 或 `app/agent/middleware/__init__.py` 的 `base_middleware()` **显式装配**，并更新第 2 节索引，再在模式里启用。**不要改 `app/agent/base.py` 加工具名分支**（基类只做 artifact 通用透传）。
+
+## 7. RAG 解耦与扩展架构（2026-12-22）
+
+为避免离线素材变更牵动代码、并为未来在线更新与多格式接入留出口，考据 RAG 域按「声明 → 适配 → 策略 → 存储」四层拆开，目录仍在 `app/domains/genshin/rag/`：
+
+| 层 | 文件 | 职责 |
+| --- | --- | --- |
+| 声明层 | `manifest.py` + `GENSHIN_RAG_MANIFEST` | 素材清单（id/kind/path/url/doc_type/enabled）；无清单时扫描 `GENSHIN_ASSETS_DIR` 自动发现；`id` 默认取文件名，与既有 `ingest_state.json` v2 兼容 |
+| 适配层 | `contracts.py` + `sources/` | `SourceAdapter` 协议与注册表；内置 pdf/image/text/docx/pptx/xlsx/url，统一产出 `ParsedDocument`（分卷文本 + 指纹 + 元数据）；新增格式只需新增一个适配器并注册，不改入库主流程；支持 `GENSHIN_RAG_ADAPTER_MODULES` 加载外部模块 |
+| 策略层 | `updater.py` | `IncrementalStrategy` 与 `FullStrategy` 两条**相互独立**的更新路径：增量按指纹比对、只处理新增/变更/删除；全量不读旧状态、清空 collection 重建；两者由 `RagUpdateService` 统一调度，CLI 与 HTTP 共用 |
+| 存储层 | `vectorstore.py` / `retriever.py` | 去全局 MilvusClient 单例，按 `(MILVUS_URI, MILVUS_TOKEN)` 签名连接并支持 `reload_client()`；检索缓存键含索引状态签名，入库后失效 |
+
+路径与版本全部外置：`GENSHIN_ASSETS_DIR`、`GENSHIN_DB_DIR`、`GENSHIN_RAG_MANIFEST`、`GENSHIN_RAG_STATE`、`GENSHIN_RAG_SCHEMA_VERSION`、`GENSHIN_RAG_SPLITTER_VERSION`；默认值保持与现有真实库一致，不迁移历史数据。
+
+在线更新预留：`POST /api/v1/rag/update`（`mode=incremental|full`）与 `POST /api/v1/rag/reload` 默认由 `GENSHIN_RAG_ONLINE_UPDATE=false` 关闭，开启后需登录且命中 `GENSHIN_RAG_UPDATE_USERS` 白名单；前端 `src/services/rag.ts` 与设置页知识库维护区块受 `NEXT_PUBLIC_RAG_ONLINE_UPDATE` 控制，默认隐藏。当前仍以离线 CLI 为主。
+
+影响模式：考据 RAG 域（离线入库与在线检索），不改 Agent 能力层契约与流式协议。
+
+补充（热切换）：`vectorstore` 保留按 `(MILVUS_URI, MILVUS_TOKEN)` 签名的连接缓存与 `reload_client()`，并提供运行时 `active_collection` 切换；全量更新支持写入新 collection 后再切换指针（蓝绿切换），避免原地替换 `milvus.db` 造成在线服务读旧库。`ingest_state.json` 中 schema/embedding/切分版本不符时明确提示使用 `--mode full` 重建。

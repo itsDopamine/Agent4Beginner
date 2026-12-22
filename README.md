@@ -40,7 +40,7 @@
 │   ├── tutorials/                  # 课程 notebook（00-init ~ 10-mcp）
 │   ├── assets/                     # 静态素材
 │   ├── scripts/                    # migrate_unify.py / migrate_user_scope.py 等一次性脚本
-│   ├── tests/                      # 标准库 unittest 测试（147 个用例）
+│   ├── tests/                      # 标准库 unittest 测试（168 个用例）
 │   ├── pyproject.toml  uv.lock     # 依赖（含 ruff / mypy 配置与 dev 分组）
 │   └── .env                        # 密钥与模型名（不提交）
 ├── frontend/                       # Next.js 前端（静态导出）
@@ -204,7 +204,7 @@ cd ../backend && uv run python -m uvicorn app.main:app --port 8001
 
 ### 提瓦特考据模式
 
-- 领域资产在 `backend/src/app/domains/genshin/`（HTTP 路由收敛在 `backend/src/app/api/routes/rag.py`），RAG 数据在 `backend/src/data/genshin_lore/`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏），与统一会话库同进程不同文件。
+- 领域资产在 `backend/src/app/domains/genshin/`（HTTP 路由收敛在 `backend/src/app/api/routes/rag.py`），RAG 数据默认为 `backend/src/data/genshin_lore/`（Milvus Lite 本地库；素材目录、索引与清单路径可由 `GENSHIN_ASSETS_DIR` / `GENSHIN_DB_DIR` / `GENSHIN_RAG_MANIFEST` 覆盖），与统一会话库同进程不同文件。
 - 知识库：原始素材经 MinerU 离线解析 → 结构感知切分 → `text-embedding-v4` 向量化与 BM25 稀疏向量写入 Milvus Lite（`backend/src/data/genshin_lore/milvus.db`，collection `genshin_lore`）。在线问答先调用 `retrieve_lore` 做 dense + BM25 混合检索与 RRF 融合，再经 `qwen3-rerank` 重排（失败自动降级为 RRF）；资料库未覆盖时可调用 `web_search` 补充并区分来源。
 - 对话上下文支持裁剪中间件（历史轮数、工具结果长度等上限），只压缩发给模型的请求，checkpoint 仍保留完整历史供前端回放。
 
@@ -212,10 +212,15 @@ cd ../backend && uv run python -m uvicorn app.main:app --port 8001
 
 ```bash
 cd backend
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --dry-run   # 只打印计划，不调用外部服务
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest             # 解析并写入向量库，支持 --parts / --images / --force / --rebuild
-PYTHONPATH=src uv run python -m app.domains.genshin.rag.evaluate           # 检索评估
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --dry-run                    # 只打印计划，不调用外部服务
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --mode incremental           # 增量：按指纹处理新增/变更/删除
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --mode full                   # 全量：原地重建当前 collection
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --mode full --collection genshin_lore_v2 # 蓝绿：写新库后切换活跃指针
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.ingest --assets-dir F:/lore/assets  # 素材目录可配置
+PYTHONPATH=src uv run python -m app.domains.genshin.rag.evaluate                            # 检索评估
 ```
+
+素材来源由 `backend/src/data/genshin_lore/manifest.json` 声明（无清单时自动扫描素材目录），支持 pdf / 图片 / txt / md / docx / pptx / xlsx / 网页 URL；新增格式只需注册 `SourceAdapter`，不改入库主流程。旧参数 `--parts` / `--images` / `--force` / `--rebuild` 仍兼容，`--rebuild` 等价于 `--mode full`。在线维护接口 `POST /api/v1/rag/update` 与 `POST /api/v1/rag/reload` 默认关闭；开启需 `GENSHIN_RAG_ONLINE_UPDATE=1` 且账号命中 `GENSHIN_RAG_UPDATE_USERS`，前端设置页入口另需 `NEXT_PUBLIC_RAG_ONLINE_UPDATE=true`。
 
 前端在 `frontend/src/config/agents.ts` 中配置各模式文案；会话会展示考据过程面板（思考、工具调用与来源）和回答的 token 用量。输入区提供「深度思考」开关（默认开启，选择持久化到本地），关闭后模型直接作答、不再先推理；这是请求级参数，与"是否展示思考过程"是两件事。供应商参数映射集中在后端 `backend/src/app/agent/models/params.py` 的 `map_request_params()`，更换模型网关只需改这一处。知识库缺素材时仍可启动服务，但检索会为空，先看 `/api/v1/rag/status` 与入库日志。设计说明见 `idoc/原神世界观Agent-架构设计.md`（历史方案，个别旧接口已演进，以本文接口表与代码路由为准）。
 
@@ -253,7 +258,7 @@ NEXT_PUBLIC_API_BASE=http://localhost:8001
 - **npm ci 失败**：多为网络或镜像问题，配置 npm 镜像后重试；不要把 `node_modules` 提交进仓库。
 - **上传图片返回 502**：看后端日志里的 OSS 报错。`OSS_REGION` 与桶所在地域不一致会报 403（must be addressed using the specified endpoint）；桶禁止公共访问时，对象级 `public-read` 也会失败。
 - **考据模式回答缺少资料库依据**：检查 `/api/v1/rag/status`，多半是素材为空或尚未执行入库脚本。入库成功后无需重启服务。
-- **Milvus Lite 报错或数据异常**：它是单进程文件库，入库脚本与 8001 服务不要同时打开 `milvus.db`；Windows 上工程路径尽量保持纯 ASCII（避免中文路径导致 FAISS 读写异常）。
+- **Milvus Lite 报错或数据异常**：它是单进程文件库，入库脚本与 8001 服务不要同时打开 `milvus.db`；建议错峰入库，或在全量更新时写入新 collection 再切换，并通过 `POST /api/v1/rag/reload` 让在线服务重连（需开启 `GENSHIN_RAG_ONLINE_UPDATE`）。
 - **重排不生效**：`qwen3-rerank` 接口失败或超时会自动降级为 RRF，日志里有告警；可设置 `RAG_RERANK_ENABLED=false` 关闭重排。
 - **根目录的 `.venv`**：是目录迁移前遗留，实际依赖在 `backend/.venv`，不要使用或提交。
 
