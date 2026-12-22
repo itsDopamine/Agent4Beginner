@@ -22,6 +22,7 @@ import {useAuth} from "@/app/components/AuthProvider";
 import {CHAT_HOME_HREF} from "@/config/routes";
 import {EditDialog} from "@/app/settings/components/EditDialog";
 import type {EditField} from "@/app/settings/components/EditDialog";
+import {RagMaintenance} from "@/app/settings/components/RagMaintenance";
 import styles from "./SettingsPage.module.css";
 import {cx} from "@/utils/classes";
 
@@ -29,6 +30,7 @@ const USERNAME_MIN = 2;
 const USERNAME_MAX = 32;
 const PASSWORD_MIN = 6;
 const PASSWORD_MAX = 128;
+const RAG_MAINTENANCE_ENABLED = process.env.NEXT_PUBLIC_RAG_ONLINE_UPDATE === "true";
 
 const PASSWORD_FIELDS: EditField[] = [
     {key: "current", label: "当前密码", type: "password", autoComplete: "current-password"},
@@ -257,6 +259,8 @@ export function SettingsPage() {
                                 <ChevronRight size={17} className={cx(styles, "row__arrow")}/>
                             </button>
                         </section>
+
+                        {RAG_MAINTENANCE_ENABLED && <RagMaintenance/>}
 
                         <section className={cx(styles, "group")}>
                             <button
