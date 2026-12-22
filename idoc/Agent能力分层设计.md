@@ -39,11 +39,15 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 | 模型清单配置 | `app/core/config.py` | 配置 | 优先展示模型、类型、排除项、结果条数、网关地址/密钥集中在 config，可由环境变量覆盖；`app/services/models.py` 只读配置，不在服务层写死供应商清单。 |
 | 上下文组装 | `app/agent/middleware/context.py` | 抽象+默认 | `ContextMiddleware`：共享近期 N 轮 + 只注入当前模式摘要。摘要键 `(user_id,thread_id,agent)`。**所有模式无条件挂载**（非可选装饰），通用/私厨同样获得工具结果裁剪与记忆管理。 |
 | 运行预算（循环/上下文） | `app/core/config.py` + `app/agent/middleware/limits.py` | 通用能力 | 工具/模型调用上限、上下文预算集中在 config，默认开启（工具 4 / 模型 6），`AGENT_MAX_*` 可覆盖；限流中间件在 `base_middleware()` 无条件挂载，防 agent 循环失控。模式不重复定义限流。 |
-| 会话存储 | `app/core/session_store.py` | 共享底座 | 消息/摘要带 `agent` 维度；`thread_summaries` 主键 `(thread_id,agent)`。 |
-| 统一编排 | `app/services/orchestrator.py` | 共享底座 | 按 `(model,mode)` 缓存 agent、按 `stream_kind` 分发流式；模板方法 `stream()`。仅提供编排服务，不构造 HTTP 路由。 |
+| 会话存储 | `app/core/session_store.py` | 共享底座 | 消息/摘要带 `agent` 维度。**用户维度是存储层的第一约束**：`chat_sessions` 主键 `(thread_id, user_id)`、`thread_summaries` 主键 `(user_id, thread_id, agent)`——`thread_id` 由客户端生成、可被伪造，不能单独当唯一键；旧库在 `_init_schema` 里自动重建迁移。 |
+| 用户维度线程键 | `app/core/thread_key.py` | 共享底座 | checkpoint / writes 由 LangGraph 管理、只有 `thread_id` 一个键，没有用户维度。存储键用「用户 + 会话」复合键 `scoped_thread_id(user_id, thread_id)` → `"用户ID::会话ID"`，按**第一个**分隔符还原。**越权在存储层就不可能**：用户 B 即便知道用户 A 的 thread_id，写到的也是自己的命名空间。历史数据用一次性脚本 `scripts/migrate_user_scope.py` 改写，不在读取路径保留兼容分支。 |
+| 限流 | `app/core/ratelimit.py` | 共享底座 | 线程安全的滑动窗口限流器，登录/注册、对话流、图片上传共用。计数按「主体 + 动作」分桶；登录的账号维度**只统计失败**（成功清零，不误伤正常用户）。**仅进程内**：多进程部署需在网关层再加一层。 |
+| 异常判定 | `app/core/errors.py` | 共享底座 | `httpx.ReadTimeout` / `openai.APITimeoutError` 都不是内置 `TimeoutError` 的子类，只写 `except TimeoutError` 是抓不到任何真实超时的。`is_timeout()` / `is_rate_limited()` 统一判定，避免"捕获了却永不触发"的死分支。 |
+| 请求边界 | `app/core/schemas.py` + `app/services/orchestrator.py` | 共享底座 | `ChatRequest` 的 `thread_id`（非空/长度/字符集）、`message`（长度上限）、`model`（字符集/长度/白名单）在入口收口；`resolve_request_model()` 拒绝未授权或不支持工具调用的模型。 |
+| 统一编排 | `app/services/orchestrator.py` | 共享底座 | 按 `(model,mode)` 缓存 agent（LRU 淘汰）、按 `stream_kind` 分发流式；模板方法 `stream()`。仅提供编排服务，不构造 HTTP 路由。 |
 | 统一入口 | `app/main.py` | 应用 | 身份/CORS/账号/静态 + 统一路由挂载（`app/api/routes/`）。 |
-| 模式基类 | `app/agent/base.py` | 抽象 | `ModeConfig` dataclass + `BaseMode` 模板方法（`build_messages`/`invoke`/`translate_chunk` 钩子）；`get_messages` 统一还原思考/工具步骤/来源/token 用量。工具摘要通用归一：读 artifact 的 `status/summary/total/shown`，缺字段时用正文兜底，不含任何工具名分支。 |
-| 历史消息还原 | `app/agent/base.py` | 通用能力 | 所有模式共用一个 checkpointer，`/api/v1/chat/messages` 固定走基类读取器；按消息 `additional_kwargs.agent` 标记模式，不按线程选模式。 |
+| 模式基类 | `app/agent/base.py` | 抽象 | `ModeConfig` dataclass + `BaseMode` 模板方法（`build_messages`/`invoke`/`translate_chunk`/`settle_pending` 钩子）；`get_messages` 统一还原思考/工具步骤/来源/token 用量。工具摘要通用归一：读 artifact 的 `status/summary/total/shown`，缺字段时用正文兜底，不含任何工具名分支。agent 按模型名缓存，**LRU 淘汰**（`AGENT_CACHE_MAX_MODELS`，默认 8）。 |
+| 历史消息还原 | `app/agent/base.py` | 通用能力 | 所有模式共用一个 checkpointer，`/api/v1/chat/messages` 固定走基类读取器；按消息 `additional_kwargs.agent` 标记模式，不按线程选模式。读取用用户维度复合键，只能取到本用户自己的会话。 |
 | 模式注册表 | `app/agent/registry.py` | 索引 | `register`/`get_spec`/`iter_modes`/`mode_keys`，内置 general/chef/genshin；未知 key 回退 general。 |
 
 ## 3. 具体模式与能力覆盖
@@ -99,6 +103,7 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 
 - 2026-12-21：通用 RAG 参数原地改名——embedding、混合检索、重排、检索缓存、PDF 分卷上限在 `app/domains/genshin/config.py` 中改用 `RAG_*`；当前只有一个 RAG 域，未另建基建 config。`GENSHIN_*` 只保留考据域 collection、视觉模型与模型调用参数。向量库地址仍是通用环境变量 `MILVUS_URI`，默认路径由各 RAG 域配置决定，避免迁移现有数据。影响模式：考据 RAG 域。
 - 2026-12-21：MinerU 解析配置按真实引用收敛——API 参数（token、解析档位、OCR 模式）用 `MINERU_*`，留在唯一消费点 `app/domains/genshin/rag/loaders.py`；PDF 分卷上限是入库本地预处理参数，用 `RAG_*`，与考据域配置同放在 `app/domains/genshin/config.py`。影响模式：考据 RAG 离线入库。
+- 2026-12-22：后端全面审查与修复（19 项，P0×3/P1×5/P2×5/P3×6）——详见 `idoc/后端代码审查报告与修复记录.md`。架构层面的三处结构性变更：①**用户维度下沉到存储层**：新增 `app/core/thread_key.py`，checkpoint / writes 的键从裸 `thread_id` 改为「用户 + 会话」复合键；业务表主键补用户维度（`chat_sessions`→`(thread_id,user_id)`、`thread_summaries`→`(user_id,thread_id,agent)`）；`backfill` 改为只检索当前用户前缀；游客登录/旧数据继承时同步改写 checkpoint 键，历史数据用一次性脚本 `scripts/migrate_user_scope.py` 改写。②**底座新增三块共用能力**：`app/core/ratelimit.py`（登录/注册/对话流/图片上传共用的滑动窗口限流）、`app/core/errors.py`（`httpx`/`openai` 超时的统一判定）、`app/core/schemas.py` 的请求边界收口。③**HTTP 层不再阻塞事件循环**：会话 CRUD 与 `prepare_request` 的同步 sqlite 调用统一 `asyncio.to_thread`。另外：`prepare_request` 补 `await`（此前用户消息从不落库）、CORS 通配符禁凭证、模型名白名单 + agent 缓存 LRU、`GenshinMode` 复用基类 `settle_pending` 收尾兜底、考据配置改用安全解析器、`content_to_text` 合并为单一实现、httpx 连接复用、引入 ruff + mypy + GitHub Actions、依赖加版本约束并拆分 dev 分组。测试从 116 增至 147。影响模式：全部。
 
 ## 5. 已知限制
 
@@ -107,6 +112,8 @@ tags: [架构, Agent, 能力分层, 扩展点, 索引]
 - 滚动摘要当前用规则摘要（纯字符串压缩）落库并注入，未接入 LLM 生成摘要；`_resolve_summary` 已留替换点，未来可升级为 LLM 摘要而不改调用方。
 - 上下文预算按字符数（非 token）控制，中文/英文 token 密度不同，属保守上界而非精确 token 上限。
 - 流式协议保留 `text`/events` 两种，按模式分发，未强行统一为 SSE。
+- **限流只在进程内生效**：多 worker / 多实例部署时每个进程各算一份，实际阈值会被放大；公网部署应在网关层再加一层限流。
+- **OSS 上传对象为 `public-read`**：模型与浏览器都需要匿名读取图片，当前依赖「URL 不可猜测（uuid4）+ 5MB 体积上限 + 文件头校验 + IP/用户双维度限流」作为保护；要改私有读需换预签名 URL 方案。
 
 ## 6. 新增 Agent 步骤（清单）
 

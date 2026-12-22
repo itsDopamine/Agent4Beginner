@@ -17,6 +17,7 @@ backend/
 │   ├── main.py          # 唯一 FastAPI 入口：身份/CORS/路由挂载/静态托管（替代旧 src/server.py）
 │   ├── api/             # HTTP 层：deps.py + routes/（chat/auth/identity/models/images/rag），不承载编排
 │   ├── core/            # 共享底座：config/identity/schemas/db/cache/logging/session_store/text
+│   │                    #   + thread_key（用户维度复合键）/ ratelimit（滑动窗口限流）/ errors（超时等判定）
 │   ├── services/        # 业务服务：auth（账号）/ models（模型列表）/ orchestrator（模式编排）
 │   ├── agent/           # Agent 能力层（与 HTTP 解耦）：contracts/state/base/registry + modes/
 │   │                    #   tools/ middleware/ models/ prompts/ citations.py（契约→注册表→实现三层）
@@ -25,8 +26,8 @@ backend/
 ├── src/data/            # 运行时数据（不提交）：sessions.db、accounts.db、genshin_lore/ RAG 库、legacy/ 迁移源归档
 ├── tutorials/           # 课程 notebook，不要批量执行或格式化
 ├── assets/              # 静态素材
-├── scripts/migrate_unify.py # 一次性迁移：旧双库 → 统一 sessions.db
-├── pyproject.toml       # 依赖（uv 管理，Python 3.12；packages.find.include = ["app*"]）
+├── scripts/             # 一次性脚本：migrate_unify.py（双库合并）/ migrate_user_scope.py（checkpoint 用户维度迁移）
+├── pyproject.toml       # 依赖（uv 管理，Python 3.12；packages.find.include = ["app*"]；含 ruff/mypy 配置）
 └── .env                 # 密钥与模型名（不提交）
 frontend/
 ├── src/app/             # 路由 + 特殊文件；业务组件按域就近放在路由段下（无 route group、无 _ 私有目录）
@@ -62,11 +63,15 @@ frontend/
 | 后端开发 | `cd backend && uv run python -m uvicorn app.main:app --port 8001 --reload` |
 | 接口文档 | `http://127.0.0.1:8001/docs` |
 | 跑 notebook | `cd backend && uv run jupyter notebook` |
+| 后端 lint | `cd backend && uv run ruff check .` |
+| 后端类型检查 | `cd backend && uv run mypy` |
 | 前端装依赖 | `cd frontend && npm ci` |
 | 前端开发 | `cd frontend && npm run dev`（3000，热更新） |
 | 前端构建 | `cd frontend && npm run build`（产物固定为 `frontend/out`） |
 | 前端类型检查 | `cd frontend && npx tsc --noEmit` |
 | 前端 lint | `cd frontend && npm run lint` |
+
+CI：`.github/workflows/ci.yml` 在 `master` / `dev-back` / `dev-front` 的推送与 PR 上跑后端 ruff + mypy + 单测 + 应用可导入，前端 `tsc --noEmit` + eslint + build。`ruff format` 暂不作为强制项（全量格式化会产生大量无关改动），需要时单独跑 `uv run ruff format .`。
 
 单端口演示：先构建，再只启 FastAPI（`frontend/out` 由 `backend/src/app/main.py` 直接托管，`resolve_static_dir()` 解析 `STATIC_DIR` 环境变量或仓库根 `frontend/out`）。**不要再把产物复制到旧的 `static` 目录**，该流程已废弃。
 
@@ -74,11 +79,11 @@ frontend/
 
 1. **静态托管优先级**：`STATIC_DIR` 环境变量 > 仓库根 `frontend/out`。逻辑在 `backend/src/app/core/config.py` 的 `resolve_static_dir()`，由 `backend/src/app/main.py` 在挂载 API 路由之后直接 `app.mount("/")`；无构建产物时返回占位响应。
 2. **路径基准**：`backend/src/app/core/config.py` 里 `BACKEND_ROOT` 等于 `backend/`（`parents[3]`），`ENV_PATH` 是 `backend/.env`，统一会话库在 `backend/src/data/sessions.db`、账号库在 `backend/src/data/accounts.db`（均被忽略）。因此后端命令必须在 `backend/` 下执行。新增能力前先读 `idoc/Agent能力分层设计.md`（能力体系索引，先更新文档再改代码）。
-3. **会话模型**：前端用 `generateUUID()` 生成全局 `thread_id` 存进 localStorage；同一个 thread 内可切换模式，消息与摘要带 `agent` 标签（`general`/`chef`/`genshin`）。单一 checkpointer 按 `thread_id` 存所有模式消息；`POST /api/v1/chat/stream`、`GET/DELETE /api/v1/chat/messages` 以 `thread_id` 为唯一键。
-4. **模型与 Agent**：`app/services/orchestrator.py` 按模式持有 BaseMode 实例，实例内按模型名缓存 agent，共用同一个 checkpointer；具体编排在 `app/agent/`、HTTP 路由在 `app/api/routes/`，两者解耦。默认模型取 `QWEN_OMNI_MODEL`/`AGENT_DEFAULT_MODEL`，单次请求可用 `model` 覆盖。`/api/v1/models` 会实时查百炼额度，通常耗时 4~5 秒。
+3. **会话模型**：前端用 `generateUUID()` 生成全局 `thread_id` 存进 localStorage；同一个 thread 内可切换模式，消息与摘要带 `agent` 标签（`general`/`chef`/`genshin`）。单一 checkpointer 存所有模式消息。**用户维度是存储层的第一约束**：checkpoint / writes 的键是「用户 + 会话」复合键 `scoped_thread_id(user_id, thread_id)`（`app/core/thread_key.py`），业务表主键带 `user_id`（`chat_sessions` → `(thread_id, user_id)`，`thread_summaries` → `(user_id, thread_id, agent)`）。`thread_id` 由客户端生成、可被伪造，**不能单独当唯一键**；会话 CRUD 的回调签名统一是 `(user_id, thread_id)`。历史数据用 `cd backend && uv run python scripts/migrate_user_scope.py --apply` 迁移（默认 dry-run）。HTTP 侧：`POST /api/v1/chat/stream`、`GET/PATCH/DELETE /api/v1/chat/sessions`、`GET /api/v1/chat/messages`。
+4. **模型与 Agent**：`app/services/orchestrator.py` 按模式持有 BaseMode 实例，实例内按模型名缓存 agent（**LRU 淘汰**，`AGENT_CACHE_MAX_MODELS` 默认 8），共用同一个 checkpointer；具体编排在 `app/agent/`、HTTP 路由在 `app/api/routes/`，两者解耦。默认模型取 `QWEN_OMNI_MODEL`/`AGENT_DEFAULT_MODEL`，单次请求可用 `model` 覆盖，但必须过 `resolve_request_model()`（字符集校验 + 白名单/排除项）。`/api/v1/models` 会实时查百炼额度，通常耗时 4~5 秒。
 5. **流式协议**：三种模式统一走结构化 SSE（`POST /api/v1/chat/stream/events`，输出 `event: <name>\ndata: <json>` 帧：思考/工具/来源/token）；`POST /api/v1/chat/stream` 保留为兼容别名，仅 `stream_kind=text` 时输出裸文本分片（当前内置模式均为 `events`）。协议实现在 `app/agent/base.py` 的 `translate_chunk`，改协议时两端要同步改。
 6. **静态导出约束**：`next.config.ts` 是 `output: "export"`，不能用 server actions、依赖服务端的 route handler、`rewrites`、`next/image` 优化；`npm start` 会直接报错。新增交互只能是客户端组件（`"use client"`）+ 请求 8001。
-7. **跨域**：后端 CORS 全开，开发时前端从 3000 直连 8001，不需要代理配置。
+7. **跨域**：后端 CORS 默认只放行本地开发来源（`http://localhost:3000` 等，可用 `CORS_ORIGINS` 覆盖）。**通配符 `*` 与凭证不能并用**：`get_cors_origins()` 含 `*` 时 `add_cors_middleware()` 会强制关闭 `allow_credentials`，避免任意站点带着用户 Cookie 调接口。开发时前端从 3000 直连 8001，不需要代理配置。
 8. **领域资产**：`app/domains/chef`（图片上传）、`app/domains/genshin`（RAG 检索与考据配置）只放领域能力，不放应用入口与编排；对应 HTTP 路由收敛在 `app/api/routes/{images,rag}.py`。RAG 数据在 `backend/src/data/genshin_lore`（纯 ASCII 路径，FAISS 要求；按游戏命名便于以后扩展其他游戏）。
 9. **按域就近 + 按真实职责归类**：业务组件就近放在使用它的路由段下——chat 的组件/状态机/专属 service 与 utils 在 `src/app/chat/`，settings 页组件在 `src/app/settings/components/`；不用 route group、不用 `_` 私有目录。真正跨路由复用的通用组件放 `src/components/`（有 `tsx+css` 才建文件夹 + `index.ts`，单独 `tsx` 平铺），通用 hook 放 `src/hooks/`，通用请求/工具放 `src/services/`、`src/utils/`。判定归属靠 import 与职责、不靠名字。状态按域拆成 `AuthProvider`（账号身份、登录弹窗、改名改密码，`src/app/components/AuthProvider.tsx`）与 `ChatProvider`（会话/消息/侧栏开关，`src/app/chat/ChatProvider.tsx`），挂在 `src/app/layout.tsx` 跨路由常驻且彼此独立；页面只从 `useAuth()` / `useChatApp()` 读状态，不各自持有 `useChat`。账号切换时 `identityGeneration` 递增，聊天域据此重置会话。账户入口用 `frontend/src/config/routes.ts` 的 `SETTINGS_HREF`（侧栏头像点击进入个人中心）。设置页改名/改密码走 `PATCH /auth/me` 与 `POST /auth/password`；静态导出下每个 page 可单独声明 `metadata`。
 
@@ -113,6 +118,7 @@ frontend/
 4. **验证**（按改动类型跑对应项）：
    - 后端导入：`cd backend && uv run python -c "from app.main import app; print(app.title)"`
    - 后端单测：`cd backend && PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`（应全绿）
+   - 后端 lint / 类型：`cd backend && uv run ruff check .` + `cd backend && uv run mypy`（应全绿）
    - 能力装配：`cd backend && PYTHONPATH=src uv run python -c "from app.agent.tools import BUILTIN_TOOLS; from app.agent.middleware import base_middleware; print([t.name for t in BUILTIN_TOOLS], len(base_middleware()))"`
    - 接口：启动 8001 后 `curl --noproxy '*' http://127.0.0.1:8001/api/v1/models`，以及 `http://127.0.0.1:8001/api/v1/chat/messages?thread_id=smoke`、`http://127.0.0.1:8001/api/v1/rag/status`
    - 前端：`npx tsc --noEmit` + `npm run build`
@@ -128,7 +134,7 @@ frontend/
 - 依赖：后端用 `uv add` 并提交 `uv.lock`；前端用 `npm install` 并提交 `package-lock.json`。不要手改 lockfile。
 - notebook 保持原样，不要全量执行后提交输出，除非任务明确要求。
 - 临时文件放 `idoc/tmp/`，用完清理；方案文档放 `idoc/`。
-- **测试数据用完即清理**：冒烟/自检会话（如 `thread_id=check`）、临时账号等测试产生的数据，在本轮测试结束后必须删除，不留到下一次。清理会话数据在 `backend/` 下执行：按 `user_id` / `thread_id` 删除 `chat_sessions`、`session_messages`、`thread_summaries` 以及 `checkpoints`（`thread_id` 键）、`writes`（`thread_id` 键），删后核对有效用户数据未受影响。**不要创建备份文件或其它临时副本**：若确需临时文件，操作完当场删除，绝不遗留。
+- **测试数据用完即清理**：冒烟/自检会话（如 `thread_id=check`）、临时账号等测试产生的数据，在本轮测试结束后必须删除，不留到下一次。清理会话数据在 `backend/` 下执行：按 `user_id` / `thread_id` 删除 `chat_sessions`、`session_messages`、`thread_summaries` 以及 `checkpoints`、`writes`——**后两张表的 `thread_id` 键是「用户 + 会话」复合键**（`scoped_thread_id(user_id, thread_id)`，分隔符 `::`），删时要用复合键而不是裸 `thread_id`。删后核对有效用户数据未受影响。**不要创建备份文件或其它临时副本**：若确需临时文件，操作完当场删除，绝不遗留。
 - 历史数据不符合新模型时，优先用一次性迁移/清洗脚本把数据规整到新结构；不在读取路径上长期保留兼容分支（如按旧 `thread_id` 前缀、缺省字段回退）来迁就旧数据。
 
 ## 禁止事项
@@ -143,11 +149,12 @@ frontend/
 
 ## 已知限制（不要当成 bug 修一半）
 
-- 单会话：localStorage 只有一个 `thread_id`；「新的一餐」目前会调用 `DELETE /chat/messages` 删除当前会话历史。
-- 没有会话列表、重命名、删除、搜索；历史消息没有真实时间戳（前端按加载顺序伪造）。
-- 有 unittest 测试套件（`backend/tests/`，未接入 pytest/CI）：底座与安全测试常驻；旧模式运行时测试（原 test_agent/context/routes/models_api）在单应用重构后已删除，待按新 `app/agent/`/`app/core/` 结构补写。当前验证以构建 + curl + 浏览器清单为准。
-- 没有鉴权与多用户隔离，所有会话共用同一个 SQLite 文件。
-- 图片上传接口同样没有鉴权，只靠 5MB 体积上限、图片文件头校验和每 IP 20 次/分钟兜底；公网部署前应加网关限流或鉴权。
+- 单会话：localStorage 只有一个 `thread_id`；「新的一餐」调用 `DELETE /api/v1/chat/sessions/{thread_id}` 删除当前会话（该接口已存在，不是 `DELETE /chat/messages`）。
+- 会话列表、重命名、删除、搜索**均已实现**（`GET/PATCH/DELETE /api/v1/chat/sessions`、`GET /api/v1/chat/messages`），历史消息带真实时间戳（`MessageTimeMiddleware` 写入 `created_at`）。
+- 已有账号体系（注册/登录/改名/改密码）与**多用户隔离**：会话按 `user_id` 隔离，checkpoint 用用户维度复合键，越权在存储层不可能。但所有会话仍共用同一个 SQLite 文件，没有跨库/跨机的物理隔离。
+- 限流（登录/注册/对话流/图片上传）**只在进程内生效**：多 worker / 多实例部署时阈值会被放大，公网部署应在网关层再加一层。
+- 图片上传需要身份（游客身份也可），限流按 **IP + 用户**双维度；OSS 对象为 `public-read`（模型与浏览器都要匿名读取），当前依赖「URL 不可猜测（uuid4）+ 5MB 体积上限 + 文件头校验 + 限流」兜底；要做私有读需改预签名 URL 方案。
+- 测试套件：`backend/tests/` 共 147 个 unittest 用例（未接入 pytest，已接入 GitHub Actions）。`api/routes/chat.py`、`services/orchestrator.py` 已补齐行为测试；`domains/genshin/rag/*` 等 8 个 RAG 模块仍无直接测试引用，属离线入库链路，靠人工验证。
 - `/api/v1/models` 依赖百炼外网额度接口，断网或额度接口异常时模型选择器会为空。
 
 ## 常见坑
@@ -165,3 +172,5 @@ frontend/
 - `backend/README.md`：后端启动与目录说明。
 - `docs/AI应用开发全程笔记.md`：课程完整笔记（学习用）。
 - `idoc/`：专题笔记与方案文档。
+- `idoc/Agent能力分层设计.md`：能力体系索引（新增能力先改它，再改代码）。
+- `idoc/后端代码审查报告与修复记录.md`：2026-12-21 后端全面审查的 19 项问题、影响评估与修复状态。

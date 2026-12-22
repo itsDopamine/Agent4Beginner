@@ -31,6 +31,7 @@
 │   │   │   ├── main.py             # 唯一 FastAPI 入口（8001）
 │   │   │   ├── api/                # HTTP 层：routes/（chat/auth/identity/models/images/rag）+ deps.py
 │   │   │   ├── core/               # 共享底座：config/identity/schemas/db/cache/logging/session_store/text
+│   │   │   │                        #   + thread_key（用户维度复合键）/ ratelimit（限流）/ errors（超时判定）
 │   │   │   ├── services/           # 业务服务：auth/models/orchestrator
 │   │   │   ├── agent/              # Agent 能力层：契约/注册表/实现三层 + modes/
 │   │   │   ├── domains/            # 领域资产：chef（图片上传）、genshin（RAG 检索）
@@ -38,9 +39,9 @@
 │   │   └── data/                   # 运行时数据（不提交）：sessions.db / accounts.db / genshin_lore/ / legacy/
 │   ├── tutorials/                  # 课程 notebook（00-init ~ 10-mcp）
 │   ├── assets/                     # 静态素材
-│   ├── scripts/                    # migrate_unify.py 等一次性脚本
-│   ├── tests/                      # 标准库 unittest 测试
-│   ├── pyproject.toml  uv.lock
+│   ├── scripts/                    # migrate_unify.py / migrate_user_scope.py 等一次性脚本
+│   ├── tests/                      # 标准库 unittest 测试（147 个用例）
+│   ├── pyproject.toml  uv.lock     # 依赖（含 ruff / mypy 配置与 dev 分组）
 │   └── .env                        # 密钥与模型名（不提交）
 ├── frontend/                       # Next.js 前端（静态导出）
 │   ├── src/
@@ -136,12 +137,12 @@ MINERU_TOKEN=你的MinerUToken
 
 打开 `backend/src/00-init.ipynb`，运行单元格即可看到多轮对话示例：先用 OpenAI SDK 构造 `client`，再维护 `messages` 数组把历史对话带回给模型。模型名从 `backend/.env` 的 `QWEN4_MAX_MODEL` 读取，改一处即可全局切换。
 
-进阶模块还会用到（在 `backend/` 下执行；仓库已声明所需的 `langchain-mcp-adapters`、`fastmcp`、`pymilvus`、`milvus-lite`、`jieba`、`mineru` 等依赖，`uv sync` 即可装齐）：
+进阶模块还会用到（在 `backend/` 下执行）。课程 notebook（`10-mcp.ipynb` 等）与本地工具链所需的 `langchain-mcp-adapters`、`fastmcp`、`notebook`、`ipykernel` 已放在 **`dev` 依赖组**，`uv sync` 会一并装好；运行时的 `pymilvus`、`milvus-lite`、`jieba`、`mineru` 仍是主依赖：
 
 ```bash
 uv add langchain langchain-deepseek   # 厂商包不能漏，OpenAI 用 langchain-openai
 uv add langgraph-checkpoint-sqlite    # 需要数据库持久化记忆时
-uv add langchain-mcp-adapters fastmcp # MCP 示例（10-mcp.ipynb）
+uv add --dev langchain-mcp-adapters fastmcp   # MCP 示例（10-mcp.ipynb）
 ```
 
 ## 运行应用
@@ -197,9 +198,9 @@ cd ../backend && uv run python -m uvicorn app.main:app --port 8001
 | POST | `/api/v1/images` | 上传图片（请求体为图片字节，后端中转 OSS） |
 | GET | `/api/v1/rag/status` | 知识库状态：collection、schema 版本、embedding 模型、混合检索/重排开关与各素材入库明细 |
 
-`POST /api/v1/images` 只接受 jpg / png / gif / webp，单张不超过 5MB，每个 IP 每分钟最多 20 次；返回的对象为公共读，模型和浏览器直接按 `url` 取图。
+`POST /api/v1/images` 只接受 jpg / png / gif / webp，单张不超过 5MB；上传需要身份（游客身份也可），按 **IP + 用户**双维度限流（默认每 IP 20 次/分钟、每用户 30 次/分钟），返回的对象为公共读，模型和浏览器直接按 `url` 取图。
 
-会话模型：一个 `thread_id` 一条会话，可在对话内切换模式；消息与摘要带 `agent` 标签（`general`/`chef`/`genshin`），早期历史只注入当前模式摘要，近期原文跨模式共享。能力分层与新增模式步骤见 [idoc/Agent能力分层设计.md](idoc/Agent能力分层设计.md)。
+会话模型：一个 `thread_id` 一条会话，可在对话内切换模式；消息与摘要带 `agent` 标签（`general`/`chef`/`genshin`），早期历史只注入当前模式摘要，近期原文跨模式共享。**用户维度是存储层的第一约束**：checkpoint / writes 的键是「用户 + 会话」复合键，业务表主键也带 `user_id`，因此别的用户即便知道你的 `thread_id` 也读不到你的会话。能力分层与新增模式步骤见 [idoc/Agent能力分层设计.md](idoc/Agent能力分层设计.md)。
 
 ### 提瓦特考据模式
 
@@ -260,7 +261,18 @@ NEXT_PUBLIC_API_BASE=http://localhost:8001
 
 改动前先读 [`AGENTS.md`](AGENTS.md)：里面记录了目录职责、改动顺序、验证命令和已知限制。
 
+后端质量闸门（与 `.github/workflows/ci.yml` 一致）：
+
+```bash
+cd backend
+uv run ruff check .                                                   # lint
+uv run mypy                                                          # 类型检查
+PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'   # 单测
+```
+
 分支按目录分工：后端开发在 `dev-back`，前端开发在 `dev-front`，`master` 负责集成与根目录文档；同步、合并与跨端功能的顺序见 `AGENTS.md` 的「分支策略」。提交信息使用 `<type>: <中文描述>`（`feat / fix / refactor / build / docs / chore`）。
+
+后端在 2026-12-21 做过一次全面审查（19 项问题，含 3 项 P0），已全部修复：问题清单、影响评估与修复状态见 [idoc/后端代码审查报告与修复记录.md](idoc/后端代码审查报告与修复记录.md)。
 
 ## 注意事项
 
