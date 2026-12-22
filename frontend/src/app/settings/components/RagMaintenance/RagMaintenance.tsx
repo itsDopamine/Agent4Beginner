@@ -23,7 +23,15 @@ function parseIds(raw: string): string[] {
         .filter(Boolean);
 }
 
-export function RagMaintenance() {
+export function RagMaintenance({
+    ragId = "genshin",
+    ragIds,
+}: {
+    ragId?: string;
+    ragIds?: string[];
+}) {
+    const choices = ragIds && ragIds.length > 1 ? ragIds : [ragId];
+    const [activeRagId, setActiveRagId] = useState(choices.includes(ragId) ? ragId : choices[0]);
     const [status, setStatus] = useState<RagStatus | null>(null);
     const [mode, setMode] = useState<"incremental" | "full">("incremental");
     const [dryRun, setDryRun] = useState(true);
@@ -39,14 +47,14 @@ export function RagMaintenance() {
     const refreshStatus = useCallback(async () => {
         setStatusBusy(true);
         try {
-            setStatus(await getRagStatus());
+            setStatus(await getRagStatus(activeRagId));
             setError("");
         } catch (caught) {
             setError(toReadableError(caught, "读取知识库状态失败").message);
         } finally {
             setStatusBusy(false);
         }
-    }, []);
+    }, [activeRagId]);
 
     useEffect(() => {
         void refreshStatus();
@@ -62,7 +70,7 @@ export function RagMaintenance() {
                 force,
                 only_ids: parseIds(onlyIds),
                 collection: collection.trim() || undefined,
-            }));
+            }, activeRagId));
             if (!dryRun) await refreshStatus();
         } catch (caught) {
             setError(toReadableError(caught, "知识库更新失败").message);
@@ -75,7 +83,7 @@ export function RagMaintenance() {
         setReloadBusy(true);
         setError("");
         try {
-            setStatus(await reloadRag());
+            setStatus(await reloadRag(activeRagId));
         } catch (caught) {
             setError(toReadableError(caught, "重载知识库连接失败").message);
         } finally {
@@ -90,7 +98,9 @@ export function RagMaintenance() {
             <div className={styles.rag__head}>
                 <span className={styles.rag__icon}><Database size={17}/></span>
                 <div>
-                    <h2 className={styles.rag__title}>考据知识库维护</h2>
+                    <h2 className={styles.rag__title}>
+                        {activeRagId === "genshin" ? "考据知识库维护" : `知识库维护（${activeRagId}）`}
+                    </h2>
                     <p className={styles.rag__subtitle}>可试运行，也可切换全量/增量更新</p>
                 </div>
                 <button
@@ -116,6 +126,21 @@ export function RagMaintenance() {
             {status?.error && <p className={styles.rag__hint}>状态提示：{status.error}</p>}
 
             <div className={styles.rag__form}>
+                {choices.length > 1 && (
+                    <label className={styles.rag__field}>
+                        <span>目标知识库</span>
+                        <select
+                            value={activeRagId}
+                            onChange={(event) => {
+                                setActiveRagId(event.target.value);
+                                setResult(null);
+                                setError("");
+                            }}
+                        >
+                            {choices.map((id) => <option key={id} value={id}>{id}</option>)}
+                        </select>
+                    </label>
+                )}
                 <label className={styles.rag__field}>
                     <span>更新模式</span>
                     <select value={mode} onChange={(event) => setMode(event.target.value as "incremental" | "full")}>
