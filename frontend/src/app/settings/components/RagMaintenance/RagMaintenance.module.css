@@ -1,0 +1,218 @@
+/* 考据知识库维护卡片：与设置页共用设计变量，默认入口由环境变量控制。 */
+
+.rag {
+  margin-bottom: 16px;
+  padding: 20px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-lg);
+  background: var(--surface);
+  box-shadow: var(--shadow-sm);
+}
+
+.rag__head {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  margin-bottom: 16px;
+}
+
+.rag__icon {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 36px;
+  height: 36px;
+  border-radius: 10px;
+  background: var(--accent-soft);
+  color: var(--accent);
+}
+
+.rag__title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 650;
+}
+
+.rag__subtitle {
+  margin: 3px 0 0;
+  color: var(--ink-faint);
+  font-size: 11.5px;
+}
+
+.rag__iconBtn {
+  flex: none;
+  display: grid;
+  place-items: center;
+  width: 30px;
+  height: 30px;
+  margin-left: auto;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: transparent;
+  color: var(--ink-soft);
+  cursor: pointer;
+}
+
+.rag__iconBtn:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rag__spin {
+  animation: rag-spin 0.9s linear infinite;
+}
+
+@keyframes rag-spin {
+  to { transform: rotate(360deg); }
+}
+
+.rag__stats {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 8px;
+  margin: 0 0 16px;
+}
+
+.rag__stats div {
+  min-width: 0;
+  padding: 9px 11px;
+  border-radius: 9px;
+  background: var(--surface-muted);
+}
+
+.rag__stats dt {
+  margin-bottom: 3px;
+  color: var(--ink-faint);
+  font-size: 10.5px;
+}
+
+.rag__stats dd {
+  margin: 0;
+  overflow: hidden;
+  color: var(--ink);
+  font-size: 12px;
+  font-weight: 600;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.rag__hint {
+  margin: -6px 0 14px;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
+
+.rag__form {
+  display: flex;
+  flex-direction: column;
+  gap: 12px;
+}
+
+.rag__field {
+  display: flex;
+  flex-direction: column;
+  gap: 6px;
+}
+
+.rag__field > span {
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  font-weight: 600;
+}
+
+.rag__field input,
+.rag__field select {
+  width: 100%;
+  height: 36px;
+  padding: 0 10px;
+  border: 1px solid var(--line);
+  border-radius: 8px;
+  background: var(--canvas);
+  color: var(--ink);
+  font-family: inherit;
+  font-size: 12.5px;
+  outline: none;
+}
+
+.rag__field input:focus,
+.rag__field select:focus {
+  border-color: var(--accent);
+  box-shadow: 0 0 0 3px var(--accent-soft);
+}
+
+.rag__checks {
+  display: flex;
+  gap: 18px;
+  color: var(--ink-soft);
+  font-size: 11.5px;
+}
+
+.rag__checks label {
+  display: inline-flex;
+  align-items: center;
+  gap: 5px;
+  cursor: pointer;
+}
+
+.rag__actions {
+  display: flex;
+  gap: 10px;
+}
+
+.rag__primary,
+.rag__secondary {
+  min-height: 36px;
+  padding: 0 16px;
+  border-radius: 9px;
+  font-size: 12px;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.rag__primary {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--accent);
+  background: var(--accent);
+  color: var(--accent-contrast);
+}
+
+.rag__secondary {
+  border: 1px solid var(--line);
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+}
+
+.rag__primary:disabled,
+.rag__secondary:disabled {
+  opacity: 0.5;
+  cursor: not-allowed;
+}
+
+.rag__result {
+  margin-top: 14px;
+  padding: 11px 12px;
+  border-left: 2px solid var(--accent);
+  border-radius: 0 8px 8px 0;
+  background: var(--surface-muted);
+  color: var(--ink-soft);
+  font-size: 11.5px;
+  line-height: 1.7;
+}
+
+.rag__result strong {
+  color: var(--ink);
+}
+
+.rag__result p {
+  margin: 3px 0 0;
+}
+
+.rag__error {
+  margin: 8px 0 0;
+  color: var(--tomato, #e5484d);
+  font-size: 11.5px;
+  line-height: 1.6;
+}
