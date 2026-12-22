@@ -18,7 +18,6 @@ export function ChatShell({children}: {children: ReactNode}) {
         threadId,
         processing,
         sidebarOpen,
-        openSidebar,
         closeSidebar,
         setSessionQuery,
         handleNewChat,

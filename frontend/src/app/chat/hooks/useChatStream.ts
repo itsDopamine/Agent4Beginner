@@ -30,14 +30,14 @@ interface UseChatStreamParams {
 }
 
 export function useChatStream({store, activeAgent, refreshSessions}: UseChatStreamParams) {
-    const {setChat, chatRef, abortRef, messageIdCounter} = store;
+    const {setChat, chatRef, abortRef, messageIdCounterRef} = store;
 
     const nextMessageId = useCallback(
         (agent: AgentKey) => {
-            messageIdCounter.current += 1;
-            return `msg_${agent}_${messageIdCounter.current}_${Date.now()}`;
+            messageIdCounterRef.current += 1;
+            return `msg_${agent}_${messageIdCounterRef.current}_${Date.now()}`;
         },
-        [messageIdCounter]
+        [messageIdCounterRef]
     );
 
     const addMessage = useCallback(

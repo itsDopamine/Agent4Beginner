@@ -5,7 +5,6 @@
  * 只操作会话维度状态，不碰消息流与账号。
  */
 import {useCallback} from "react";
-import {AGENTS} from "@/config/agents";
 import {
     deleteChatSession,
     getChatHistory,
@@ -24,13 +23,12 @@ import type {ChatSession} from "@/types/chat";
 
 export function useChatSessions(store: ChatStore) {
     const {
-        chat,
         setChat,
         chatRef,
         identityGenerationRef,
         historyRequestRef,
         sessionRequestRef,
-        messageIdCounter,
+        messageIdCounterRef,
         readThreadId,
     } = store;
 
@@ -43,7 +41,10 @@ export function useChatSessions(store: ChatStore) {
                 if (requestId !== historyRequestRef.current) return;
                 const messages = historyToMessages(history ?? []);
                 setChat((prev) => ({...prev, messages, loadingHistory: false}));
-                messageIdCounter.current = Math.max(messageIdCounter.current, messages.length);
+                messageIdCounterRef.current = Math.max(
+                    messageIdCounterRef.current,
+                    messages.length
+                );
             } catch (error) {
                 console.error("加载历史消息失败:", error);
                 if (requestId === historyRequestRef.current) {
@@ -51,7 +52,7 @@ export function useChatSessions(store: ChatStore) {
                 }
             }
         },
-        [historyRequestRef, messageIdCounter, setChat]
+        [historyRequestRef, messageIdCounterRef, setChat]
     );
 
     const refreshSessions = useCallback(
