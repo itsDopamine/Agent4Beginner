@@ -15,6 +15,7 @@ backend/
 │   │   │   ├── deps.py           # get_user_id 等共享依赖
 │   │   │   └── routes/           # chat / auth / identity / models / images / rag
 │   │   ├── core/                 # 共享底座：config / identity / schemas / db / cache / logging / session_store / text
+│   │   │                        #   + thread_key（用户维度复合键）/ ratelimit（滑动窗口限流）/ errors（超时等判定）
 │   │   ├── services/             # 业务服务：auth（账号）/ models（模型列表）/ orchestrator（模式编排）
 │   │   ├── agent/                # Agent 能力层：与 HTTP 解耦，按契约/注册表/实现三层组织
 │   │   │   ├── contracts.py      # 抽象契约：ToolLike / MiddlewareFactory / ModelFactory
@@ -34,9 +35,10 @@ backend/
 ├── assets/                       # 静态素材
 ├── scripts/
 │   ├── refresh_bailian_token.py  # 独立刷新百炼 CLI OAuth/Console Token（与业务解耦）
-│   └── migrate_unify.py          # 一次性迁移：旧双库 → 统一 sessions.db
-├── tests/                        # 标准库 unittest 测试
-├── pyproject.toml                # 依赖（uv 管理，packages.find.include = ["app*"]）
+│   ├── migrate_unify.py          # 一次性迁移：旧双库 → 统一 sessions.db
+│   └── migrate_user_scope.py     # 一次性迁移：checkpoint 键 → 「用户 + 会话」复合键（默认 dry-run）
+├── tests/                        # 标准库 unittest 测试（147 个用例）
+├── pyproject.toml                # 依赖（uv 管理，packages.find.include = ["app*"]；含 ruff/mypy 配置与 dev 分组）
 └── .env                          # 密钥与模型名（不提交）
 ```
 
@@ -49,10 +51,13 @@ backend/
 | 安装依赖 | `uv sync` |
 | 启动单应用（8001） | `uv run python -m uvicorn app.main:app --port 8001 --reload` |
 | 运行测试 | `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'` |
+| lint | `uv run ruff check .` |
+| 类型检查 | `uv run mypy` |
 | 检查并刷新百炼 Console Token | `uv run python scripts/refresh_bailian_token.py` |
 | 运行 notebook | `uv run jupyter notebook` |
 | 检索评估 | `PYTHONPATH=src uv run python -m app.domains.genshin.rag.evaluate --top-k 6` |
 | 数据迁移（一次性） | `PYTHONPATH=src uv run python scripts/migrate_unify.py`（源库在 `src/data/legacy/`，目标 `src/data/sessions.db`） |
+| checkpoint 用户维度迁移（一次性） | `PYTHONPATH=src uv run python scripts/migrate_user_scope.py`（dry-run）/ `--apply`（实际写入） |
 
 用 `python -m uvicorn` 而非 `uvicorn` 脚本，避开 `.venv/Scripts/uvicorn.exe` 内嵌旧工作区绝对路径的坑。
 
@@ -77,6 +82,7 @@ backend/
 - 游客试用再合并：游客可正常对话；注册/登录成功时，当前 `agent0_uid` 游客名下的会话（含消息搜索索引与滚动摘要）合并进账号。退出登录后回到原游客身份。
 - 旧数据继承：一次性迁移脚本 `scripts/migrate_unify.py` 已把旧私厨/考据两库合并到统一会话库（thread_id 加 `chef:`/`lore:` 前缀，消息与摘要带 `agent` 维度）；首个注册账号创建时再把 `user_id='legacy'` 的旧行转给该账号（`app_meta` 记录 `account_legacy_claimed_at`），后续账号不会再次继承。
 - `chat_sessions`/`session_messages`/`thread_summaries` 按 `user_id` 隔离，消息/摘要另带 `agent` 维度；读取、重命名、删除、发消息、重新生成先校验归属，不存在或属于他人统一返回 404。
+- **用户维度是存储层的第一约束**：`chat_sessions` 主键 `(thread_id, user_id)`、`thread_summaries` 主键 `(user_id, thread_id, agent)`（`thread_id` 由客户端生成、可被伪造，不能单独当唯一键）；checkpoint / writes 的键是「用户 + 会话」复合键 `scoped_thread_id(user_id, thread_id)`（`app/core/thread_key.py`）。历史数据用 `scripts/migrate_user_scope.py` 迁移。
 - CORS 使用白名单 + 凭证：默认允许 localhost/127.0.0.1 的 3000/8001；跨机器访问在 `.env` 配置 `CORS_ORIGINS`（逗号分隔）；HTTPS 部署可设 `COOKIE_SECURE=1`。浏览器页面与 API 需使用同一 host（例如都用 `localhost` 或都用 `127.0.0.1`），否则 HttpOnly Cookie 不会带上。
 - 首个账号继承旧数据的条件：注册前旧库里的匿名会话都视为旧数据；若已有多个账号，请用对应账号登录，游客会话仅在登录/注册时合并到当前账号。
 
@@ -142,10 +148,15 @@ backend/
 
 ## 测试
 
-- `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`：覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据、会话隔离与搜索转义、会话摘要/消息带 agent 维度、检索缓存与来源结构、模型列表缓存等（底座测试常驻）。
+- `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`：共 **147** 个用例，覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据、会话隔离与搜索转义、会话摘要/消息带 agent 维度、检索缓存与来源结构、模型列表缓存等（底座测试常驻）。
+- `tests/test_user_scope.py`：用户维度隔离与安全边界——复合键编解码、限流器语义、请求参数校验、CORS 通配符禁凭证、SDK 超时判定、**checkpoint 跨用户不可见**、`backfill` 只看自己前缀、checkpoint 键改写。
+- `tests/test_chat_routes.py`：对话路由与编排层——**用户消息确实落库**（P0-1 回归）、空消息 422、非法 thread_id/模型名 422、会话跨用户隔离、删除会话。
 - 导入检查：`PYTHONPATH=src uv run python -c "from app.main import app; print(app.title)"`
 - 能力装配检查：`PYTHONPATH=src uv run python -c "from app.agent.tools import BUILTIN_TOOLS; from app.agent.middleware import base_middleware; print([t.name for t in BUILTIN_TOOLS], len(base_middleware()))"`
+- 静态检查：`uv run ruff check .` 与 `uv run mypy`（均已纳入 `.github/workflows/ci.yml`）。
 - 接口冒烟：启动 8001 后访问 `/api/v1/identity`、`/api/v1/chat/sessions`，确认跨用户读取 `/api/v1/chat/messages` 返回 404；`/api/v1/rag/status` 含 `cache` 统计，`/api/v1/images` 可用。
-- 旧模式运行时测试（原 test_agent/context/routes/models_api）在单应用重构后已删除，待按新 `app/agent/`、`app/core/` 结构补写。
+- `domains/genshin/rag/*` 的 8 个离线入库模块仍无直接测试引用，属离线链路，靠人工验证。
 
 说明：`GET /api/v1/models` 依赖百炼外部额度接口，耗时约 4~5 秒；后续请求命中 TTL 缓存，手动刷新传 `refresh=1`，查询失败时返回最近一次成功结果。
+
+2026-12-21 的后端全面审查（19 项问题，含 3 项 P0）已全部修复，问题清单、影响评估与修复状态见 [idoc/后端代码审查报告与修复记录.md](../idoc/后端代码审查报告与修复记录.md)。
