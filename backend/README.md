@@ -37,7 +37,7 @@ backend/
 │   ├── refresh_bailian_token.py  # 独立刷新百炼 CLI OAuth/Console Token（与业务解耦）
 │   ├── migrate_unify.py          # 一次性迁移：旧双库 → 统一 sessions.db
 │   └── migrate_user_scope.py     # 一次性迁移：checkpoint 键 → 「用户 + 会话」复合键（默认 dry-run）
-├── tests/                        # 标准库 unittest 测试（147 个用例）
+├── tests/                        # 标准库 unittest 测试（168 个用例）
 ├── pyproject.toml                # 依赖（uv 管理，packages.find.include = ["app*"]；含 ruff/mypy 配置与 dev 分组）
 └── .env                          # 密钥与模型名（不提交）
 ```
@@ -142,20 +142,26 @@ backend/
 | `GENSHIN_MODEL_MAX_RETRIES` | `1` | 考据模型调用失败重试次数 |
 | `GENSHIN_MODEL_TEMPERATURE` / `GENSHIN_MODEL_MAX_TOKENS` | 未设置 | 可选采样参数，未配置时不传 |
 | `GENSHIN_VISION_MODEL` | 回退 `QWEN_OMNI_MODEL` | 考据域离线图片解析模型 |
-| `GENSHIN_COLLECTION` | `genshin_lore` | 考据域向量库 collection 名 |
+| `GENSHIN_COLLECTION` | `genshin_lore` | 配置 collection 名；运行时活跃指针由 `active_collection.json` 决定 |
+| `GENSHIN_ASSETS_DIR` / `GENSHIN_DB_DIR` | 内置默认 | 素材目录与 RAG 数据目录，相对路径以 `backend/` 为基准 |
+| `GENSHIN_RAG_MANIFEST` / `GENSHIN_RAG_STATE` | `DB_DIR` 下默认文件 | 素材清单与入库状态路径 |
+| `GENSHIN_RAG_CACHE_DIR` / `GENSHIN_RAG_TMP_DIR` | `DB_DIR` 下默认目录 | 解析缓存与临时目录 |
+| `GENSHIN_RAG_SCHEMA_VERSION` / `GENSHIN_RAG_SPLITTER_VERSION` | `2` / `2` | 索引版本；变更时增量更新会提示使用 `--mode full` |
+| `GENSHIN_RAG_ONLINE_UPDATE` / `GENSHIN_RAG_UPDATE_USERS` | `false` / 空 | 在线维护接口开关与账号白名单；空白名单拒绝所有账号 |
+| `GENSHIN_RAG_ADAPTER_MODULES` | 空 | 外部素材适配器模块路径，逗号分隔 |
 
 上下文管理只改写发给模型的消息（摘要 + 近期原文 + 当前轮），LangGraph checkpoint 始终保留完整历史供前端回放与重新生成。
 
 ## 测试
 
-- `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`：共 **147** 个用例，覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据、会话隔离与搜索转义、会话摘要/消息带 agent 维度、检索缓存与来源结构、模型列表缓存等（底座测试常驻）。
+- `PYTHONPATH=src uv run python -m unittest discover -s tests -p 'test_*.py'`：共 **168** 个用例，覆盖账号注册/登录/登出与 Cookie、游客会话合并、首个账号继承旧数据、会话隔离与搜索转义、会话摘要/消息带 agent 维度、检索缓存与来源结构、模型列表缓存、RAG manifest/适配器/全量增量策略/在线维护接口等（底座测试常驻）。
 - `tests/test_user_scope.py`：用户维度隔离与安全边界——复合键编解码、限流器语义、请求参数校验、CORS 通配符禁凭证、SDK 超时判定、**checkpoint 跨用户不可见**、`backfill` 只看自己前缀、checkpoint 键改写。
 - `tests/test_chat_routes.py`：对话路由与编排层——**用户消息确实落库**（P0-1 回归）、空消息 422、非法 thread_id/模型名 422、会话跨用户隔离、删除会话。
 - 导入检查：`PYTHONPATH=src uv run python -c "from app.main import app; print(app.title)"`
 - 能力装配检查：`PYTHONPATH=src uv run python -c "from app.agent.tools import BUILTIN_TOOLS; from app.agent.middleware import base_middleware; print([t.name for t in BUILTIN_TOOLS], len(base_middleware()))"`
 - 静态检查：`uv run ruff check .` 与 `uv run mypy`（均已纳入 `.github/workflows/ci.yml`）。
 - 接口冒烟：启动 8001 后访问 `/api/v1/identity`、`/api/v1/chat/sessions`，确认跨用户读取 `/api/v1/chat/messages` 返回 404；`/api/v1/rag/status` 含 `cache` 统计，`/api/v1/images` 可用。
-- `domains/genshin/rag/*` 的 8 个离线入库模块仍无直接测试引用，属离线链路，靠人工验证。
+- `tests/test_rag_decoupled.py` 覆盖 manifest、适配器注册表、增量/全量策略、热切换与在线接口闸门；真实 MinerU/OCR 与 Milvus 读写仍属离线链路，靠人工验证。
 
 说明：`GET /api/v1/models` 依赖百炼外部额度接口，耗时约 4~5 秒；后续请求命中 TTL 缓存，手动刷新传 `refresh=1`，查询失败时返回最近一次成功结果。
 
