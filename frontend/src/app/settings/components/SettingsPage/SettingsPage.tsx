@@ -31,6 +31,10 @@ const USERNAME_MAX = 32;
 const PASSWORD_MIN = 6;
 const PASSWORD_MAX = 128;
 const RAG_MAINTENANCE_ENABLED = process.env.NEXT_PUBLIC_RAG_ONLINE_UPDATE === "true";
+const RAG_PROFILE_IDS = (process.env.NEXT_PUBLIC_RAG_PROFILES || "")
+    .split(",")
+    .map((item) => item.trim())
+    .filter(Boolean);
 
 const PASSWORD_FIELDS: EditField[] = [
     {key: "current", label: "当前密码", type: "password", autoComplete: "current-password"},
@@ -260,7 +264,12 @@ export function SettingsPage() {
                             </button>
                         </section>
 
-                        {RAG_MAINTENANCE_ENABLED && <RagMaintenance/>}
+                        {RAG_MAINTENANCE_ENABLED && (
+                            <RagMaintenance
+                                ragId={RAG_PROFILE_IDS[0] || "genshin"}
+                                ragIds={RAG_PROFILE_IDS}
+                            />
+                        )}
 
                         <section className={cx(styles, "group")}>
                             <button

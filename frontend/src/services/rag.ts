@@ -14,6 +14,7 @@ export interface RagSourceStatus {
 }
 
 export interface RagStatus {
+    rag_id?: string;
     collection: string;
     configured_collection?: string;
     active_collection?: string;
@@ -40,6 +41,7 @@ export interface RagUpdatePayload {
 }
 
 export interface RagUpdateResult {
+    rag_id?: string;
     mode: string;
     total: number;
     added: number;
@@ -60,17 +62,24 @@ async function readJson<T>(path: string, init?: RequestInit): Promise<T> {
     return (await response.json()) as T;
 }
 
-export function getRagStatus(): Promise<RagStatus> {
-    return readJson<RagStatus>("/api/v1/rag/status");
+function ragPath(ragId: string, action: string): string {
+    return `/api/v1/rag/${encodeURIComponent(ragId)}/${action}`;
 }
 
-export function updateRag(payload: RagUpdatePayload): Promise<RagUpdateResult> {
-    return readJson<RagUpdateResult>("/api/v1/rag/update", {
+export function getRagStatus(ragId = "genshin"): Promise<RagStatus> {
+    return readJson<RagStatus>(ragPath(ragId, "status"));
+}
+
+export function updateRag(
+    payload: RagUpdatePayload,
+    ragId = "genshin",
+): Promise<RagUpdateResult> {
+    return readJson<RagUpdateResult>(ragPath(ragId, "update"), {
         method: "POST",
         body: JSON.stringify(payload),
     });
 }
 
-export function reloadRag(): Promise<RagStatus> {
-    return readJson<RagStatus>("/api/v1/rag/reload", {method: "POST"});
+export function reloadRag(ragId = "genshin"): Promise<RagStatus> {
+    return readJson<RagStatus>(ragPath(ragId, "reload"), {method: "POST"});
 }
