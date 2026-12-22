@@ -14,7 +14,6 @@ from app.core.cache import TTLCache
 from app.core.logging import logger
 from app.domains.genshin.config import (
     CANDIDATE_K,
-    COLLECTION_NAME,
     EMBEDDING_MODEL,
     FUSED_K,
     HYBRID_ENABLED,
@@ -29,7 +28,7 @@ from app.domains.genshin.config import (
 )
 from app.domains.genshin.rag.embeddings import get_embeddings
 from app.domains.genshin.rag.rerank import rerank
-from app.domains.genshin.rag.vectorstore import search
+from app.domains.genshin.rag.vectorstore import get_active_collection, search
 
 LOCATION_LABELS = {"table": "表格图", "graph": "人物关系图"}
 SOURCE_SNIPPET_CHARS = 160
@@ -55,7 +54,7 @@ def _index_version() -> str:
         state_sig = f"{stat.st_mtime_ns}:{stat.st_size}"
     except OSError:
         state_sig = "missing"
-    return f"{COLLECTION_NAME}:{SCHEMA_VERSION}:{splitter_version}:{state_sig}"
+    return f"{get_active_collection()}:{SCHEMA_VERSION}:{splitter_version}:{state_sig}"
 
 
 def _cache_key(
@@ -70,7 +69,7 @@ def _cache_key(
         int(top_k),
         bool(hybrid_on),
         bool(rerank_on),
-        COLLECTION_NAME,
+        get_active_collection(),
         EMBEDDING_MODEL,
         RERANK_MODEL,
         _index_version(),

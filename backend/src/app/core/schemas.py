@@ -10,7 +10,7 @@
 
 from __future__ import annotations
 
-from typing import Annotated
+from typing import Annotated, Literal
 
 from pydantic import BaseModel, Field
 
@@ -26,6 +26,8 @@ THREAD_ID_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 MODEL_NAME_PATTERN = r"^[A-Za-z0-9][A-Za-z0-9._-]*$"
 # 模式 key：小写字母开头，可含数字与横线。
 AGENT_KEY_PATTERN = r"^[a-z][a-z0-9-]*$"
+# Milvus collection 名：字母开头，只含字母数字下划线。
+COLLECTION_NAME_PATTERN = r"^[A-Za-z][A-Za-z0-9_]{0,63}$"
 
 # 路由层复用：query / path 参数不是请求体，不会走 ChatRequest 的校验，
 # 这里提供同一套约束的 Annotated 类型，避免各路由自己写一套。
@@ -74,6 +76,18 @@ class SessionRenameRequest(BaseModel):
     title: str = Field(min_length=1, max_length=60)
 
 
+class RagUpdateRequest(BaseModel):
+    """知识库维护请求：全量与增量由 mode 显式切换。"""
+
+    mode: Literal["incremental", "full"] = "incremental"
+    dry_run: bool = False
+    force: bool = False
+    only_ids: list[Annotated[str, Field(min_length=1, max_length=256)]] | None = None
+    collection: str | None = Field(
+        default=None, max_length=64, pattern=COLLECTION_NAME_PATTERN
+    )
+
+
 # ---- 账号域请求模型（原先内联在 auth.py，集中于此） ----
 class AuthCredentials(BaseModel):
     username: str = ""
@@ -92,7 +106,8 @@ class PasswordUpdate(BaseModel):
 
 
 __all__ = [
-    "ChatRequest", "ModelOption", "SessionRenameRequest",
+    "ChatRequest", "ModelOption", "SessionRenameRequest", "RagUpdateRequest",
     "AuthCredentials", "UsernameUpdate", "PasswordUpdate",
     "ThreadIdParam", "THREAD_ID_PATTERN", "MODEL_NAME_PATTERN", "AGENT_KEY_PATTERN",
+    "COLLECTION_NAME_PATTERN",
 ]
