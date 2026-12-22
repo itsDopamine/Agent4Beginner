@@ -11,6 +11,7 @@ import os
 import re
 from pathlib import Path
 
+from app.core.logging import logger
 from app.domains.genshin.config import (
     CACHE_DIR,
     PDF_PART_BYTES,
@@ -18,7 +19,6 @@ from app.domains.genshin.config import (
     TMP_DIR,
     VISION_MODEL,
 )
-from app.core.logging import logger
 
 MINERU_TOKEN = os.getenv("MINERU_TOKEN") or ""
 PARSE_TIER = os.getenv("MINERU_PARSE_TIER") or "standard"

@@ -11,7 +11,7 @@
 
 from __future__ import annotations
 
-from functools import lru_cache
+from functools import cache
 from pathlib import Path
 
 from app.core.logging import logger
@@ -29,7 +29,7 @@ _FALLBACK_BASE = """你是一名可靠、专业的 AI 助手。请遵守以下�
 6. 与任务无关的寒暄、致谢或操作类问题直接回答，不需要调用工具。"""
 
 
-@lru_cache(maxsize=None)
+@cache
 def _read(name: str) -> str:
     """读取 prompts/<name>.md 并去除首尾空白；结果缓存，避免每次构建 agent 都读盘。"""
     path = PROMPTS_DIR / f"{name}.md"

@@ -16,6 +16,7 @@ import argparse
 import hashlib
 import json
 
+from app.core.logging import logger, setup_logging
 from app.domains.genshin.config import (
     ASSETS_DIR,
     COLLECTION_NAME,
@@ -24,7 +25,6 @@ from app.domains.genshin.config import (
     INGEST_STATE_PATH,
     SCHEMA_VERSION,
 )
-from app.core.logging import logger, setup_logging
 from app.domains.genshin.rag import loaders, splitters
 from app.domains.genshin.rag.embeddings import get_embeddings
 from app.domains.genshin.rag.vectorstore import (

@@ -10,7 +10,8 @@ config.extra_middleware 装配即可（见方案 v2 §5.2）。
 
 from __future__ import annotations
 
-from typing import Any, Iterable
+from collections.abc import Iterable
+from typing import Any
 
 
 def _middleware_name(item: Any) -> str:

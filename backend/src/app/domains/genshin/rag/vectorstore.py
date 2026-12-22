@@ -17,7 +17,6 @@ from app.domains.genshin.config import (
     COLLECTION_NAME,
     EMBEDDING_DIM,
     EMBEDDING_MODEL,
-    FUSED_K,
     HYBRID_ENABLED,
     INGEST_STATE_PATH,
     MILVUS_TOKEN,
@@ -142,7 +141,7 @@ def upsert_chunks(chunks: list[dict], vectors: list[list[float]]) -> int:
         raise ValueError(f"chunks 与 vectors 数量不一致: {len(chunks)} != {len(vectors)}")
     client = get_client()
     rows = []
-    for chunk, vector in zip(chunks, vectors):
+    for chunk, vector in zip(chunks, vectors, strict=True):
         content = str(chunk.get("content", ""))
         if len(content) > MAX_CONTENT_LENGTH:
             raise ValueError(f"chunk 内容超过 {MAX_CONTENT_LENGTH} 字符上限")
