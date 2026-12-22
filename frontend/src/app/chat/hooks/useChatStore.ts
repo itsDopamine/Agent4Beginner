@@ -4,7 +4,7 @@
  * 聊天状态容器：集中持有唯一的会话状态与各类 ref，供会话管理、消息流两个 hook 共享。
  * 本身不含业务逻辑，只负责状态与引用。
  */
-import {useRef, useState} from "react";
+import {useEffect, useRef, useState} from "react";
 import {readStorage, writeStorage} from "@/utils/storage";
 import type {ChatSession, Message} from "@/types/chat";
 
@@ -67,7 +67,12 @@ function readThreadId(): string {
 export function useChatStore() {
     const [chat, setChat] = useState<ChatState>(emptyState);
     const chatRef = useRef(chat);
-    chatRef.current = chat;
+    // React Compiler 不允许在渲染期写 ref（"Cannot access refs during render"）。
+    // 改为在 effect 里同步最新状态：读取方都是事件回调 / 异步回调，运行在 effect 之后，
+    // 拿到的仍是最新值；useChat 里读 processing 的那个 effect 声明在本 hook 之后，同样在同步之后。
+    useEffect(() => {
+        chatRef.current = chat;
+    }, [chat]);
     // 身份切换时递增，丢弃上一身份遗留的会话列表/历史请求结果。
     const identityGenerationRef = useRef(0);
     // 切换会话/新建/删除时递增，丢弃已过期的历史请求结果。
@@ -76,7 +81,7 @@ export function useChatStore() {
     const sessionRequestRef = useRef(0);
     // 当前正在进行的流式请求控制器。
     const abortRef = useRef<AbortController | null>(null);
-    const messageIdCounter = useRef(0);
+    const messageIdCounterRef = useRef(0);
 
     return {
         chat,
@@ -86,7 +91,7 @@ export function useChatStore() {
         historyRequestRef,
         sessionRequestRef,
         abortRef,
-        messageIdCounter,
+        messageIdCounterRef,
         readThreadId,
     };
 }
